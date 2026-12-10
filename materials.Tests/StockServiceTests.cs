@@ -4,7 +4,7 @@ using materials.Services;
 
 namespace materials.Tests
 {
-    /// <summary>出入庫：存入、拿出（要寫用途）、借出（要寫借給誰）、歸還（可分次），以及存檔相容性。</summary>
+    /// <summary>出入庫：入庫、出料（多項、出貨單號）、借出（預計歸還）、歸還（可分次），以及存檔相容性。</summary>
     public class StockServiceTests
     {
         private static readonly DateTime Now = new(2026, 10, 8, 9, 30, 0);
@@ -48,24 +48,93 @@ namespace materials.Tests
             Assert.Equal("+5 包", r.QuantityDisplay);
         }
 
+        /// <summary>出一項（測試用的簡寫）。</summary>
+        private static StockRecord Out(MaterialItem item, decimal qty, string purpose, DateTime time, string taker = "小王") =>
+            StockService.Issue([new IssueLine(item, qty)], taker, purpose, time, time, "20261008-001")[0];
+
         [Fact]
-        public void TakeOut_SubtractsAndKeepsPurpose()
+        public void StockIn_UsesChosenDate()
         {
             var item = Item();
-            var r = StockService.TakeOut(item, 2.5m, "3F 印表機", Now);
-
-            Assert.Equal(7.5m, item.Quantity);
-            Assert.Equal("3F 印表機", r.Purpose);
-            Assert.Equal("−2.5 包", r.QuantityDisplay);
-            Assert.Equal("用在：3F 印表機", r.Detail);
+            var r = StockService.StockIn(item, 1, "", Now, date: new DateTime(2026, 10, 1));
+            Assert.Equal(new DateTime(2026, 10, 1, 9, 30, 0), r.Time); // 選的日期 + 現在的時刻
+            Assert.Equal(Now, item.UpdatedAt);
         }
 
         [Fact]
-        public void TakeOut_WithoutPurpose_Throws()
+        public void Issue_SeveralItemsShareSlipNo()
+        {
+            var paper = Item();
+            var pen = new MaterialItem { Name = "原子筆", Unit = "支", Quantity = 20 };
+            var date = new DateTime(2026, 10, 5);
+
+            var records = StockService.Issue([new(paper, 2.5m), new(pen, 3)], " 小王 ", "3F 印表機", date, Now, "20261005-001");
+
+            Assert.Equal((7.5m, 17m), (paper.Quantity, pen.Quantity));
+            Assert.Equal(2, records.Count);
+            Assert.All(records, r =>
+            {
+                Assert.Equal((RecordKind.Out, "小王", "3F 印表機", "20261005-001"), (r.Kind, r.Borrower, r.Purpose, r.SlipNo));
+                Assert.Equal(new DateTime(2026, 10, 5, 9, 30, 0), r.Time);
+            });
+            Assert.Equal("−2.5 包", records[0].QuantityDisplay);
+            Assert.Equal("領料人 小王 · 用在：3F 印表機 · 單號 20261005-001", records[0].Detail);
+            Assert.Equal(Now, paper.UpdatedAt); // 最後修改是實際操作的時間，不是補登的日期
+        }
+
+        [Theory]
+        [InlineData("", "印表機", StockError.TakerRequired)]
+        [InlineData("小王", " ", StockError.PurposeRequired)]
+        public void CheckIssue_RequiresTakerAndPurpose(string taker, string purpose, StockError expected) =>
+            Assert.Equal((expected, -1), StockService.CheckIssue([new(Item(), 1)], taker, purpose));
+
+        [Fact]
+        public void CheckIssue_ChecksEachLineAndSameItemTotal()
+        {
+            var item = Item(10);
+            var other = Item(1);
+            Assert.Equal((StockError.NoLines, -1), StockService.CheckIssue([], "小王", "用途"));
+            Assert.Equal((StockError.QuantityNotPositive, 1), StockService.CheckIssue([new(item, 1), new(other, 0)], "小王", "用途"));
+            Assert.Equal((StockError.NotEnoughStock, 1), StockService.CheckIssue([new(item, 6), new(item, 5)], "小王", "用途"));
+            Assert.Equal((StockError.None, -1), StockService.CheckIssue([new(item, 6), new(item, 4)], "小王", "用途"));
+        }
+
+        [Fact]
+        public void Issue_Invalid_ThrowsWithoutChangingStock()
         {
             var item = Item();
-            Assert.Throws<InvalidOperationException>(() => StockService.TakeOut(item, 1, "", Now));
-            Assert.Equal(10, item.Quantity); // 失敗時不會動到庫存
+            var other = Item(1);
+            Assert.Throws<InvalidOperationException>(() =>
+                StockService.Issue([new(item, 2), new(other, 5)], "小王", "用途", Now, Now, "x"));
+            Assert.Equal((10m, 1m), (item.Quantity, other.Quantity)); // 檢查在前，失敗時一項都不會扣
+        }
+
+        [Fact]
+        public void NextSlipNo_CountsPerDay()
+        {
+            var day = new DateTime(2026, 12, 10);
+            Assert.Equal("20261210-001", StockService.NextSlipNo([], day));
+            var records = new List<StockRecord>
+            {
+                new() { SlipNo = "20261210-001" }, new() { SlipNo = "20261210-002" }, new() { SlipNo = "20261209-007" }, new(),
+            };
+            Assert.Equal("20261210-003", StockService.NextSlipNo(records, day));
+            Assert.Equal("20261209-008", StockService.NextSlipNo(records, day.AddDays(-1)));
+        }
+
+        [Fact]
+        public void Slip_RebuildsFromRecords()
+        {
+            var paper = Item();
+            var pen = new MaterialItem { Name = "原子筆", Unit = "支", Quantity = 20 };
+            var records = StockService.Issue([new(paper, 2), new(pen, 3)], "小王", "週會", Now, Now, "20261008-001");
+            records.Add(StockService.StockIn(paper, 1, "", Now));
+
+            var slip = StockService.Slip(records, "20261008-001")!;
+
+            Assert.Equal(("20261008-001", "小王", "週會", Now), (slip.SlipNo, slip.Taker, slip.Purpose, slip.Date));
+            Assert.Equal([new SlipLine("A4 紙", "80g", 2, "包"), new SlipLine("原子筆", "", 3, "支")], slip.Lines);
+            Assert.Null(StockService.Slip(records, "沒有這張"));
         }
 
         [Fact]
@@ -149,9 +218,9 @@ namespace materials.Tests
             var item = Item(100);
             var records = new List<StockRecord>
             {
-                StockService.TakeOut(item, 1, "印表機", Now),
-                StockService.TakeOut(item, 1, "會議室", Now.AddMinutes(1)),
-                StockService.TakeOut(item, 1, "印表機", Now.AddMinutes(2)),
+                Out(item, 1, "印表機", Now),
+                Out(item, 1, "會議室", Now.AddMinutes(1)),
+                Out(item, 1, "印表機", Now.AddMinutes(2)),
                 StockService.StockIn(item, 1, "採購", Now.AddMinutes(3)),
             };
 

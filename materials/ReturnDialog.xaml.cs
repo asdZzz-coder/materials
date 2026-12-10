@@ -6,7 +6,7 @@ using materials.Services;
 namespace materials
 {
     /// <summary>歸還對話框填的內容。</summary>
-    public record ReturnInput(Loan Loan, decimal Quantity, string Note);
+    public record ReturnInput(Loan Loan, decimal Quantity, string Note, DateTime Date);
 
     public partial class ReturnDialog : Window
     {
@@ -112,7 +112,14 @@ namespace materials
                 case StockError.TextTooLong: ShowError($"說明最多 {StockService.MaxTextLength} 個字。", NoteBox); return;
                 case StockError.TooMuchStock: ShowError("數量太大了。", QtyBox); return;
             }
-            _result = new ReturnInput(loan, qty, CategoryService.Normalize(NoteBox.Text));
+            if (DateBox.Date is not { } date || date > DateTime.Today || date < loan.LentAt.Date)
+            {
+                ShowError(DateBox.Date == null ? "歸還日期看不懂，請輸入例如 2026/12/10。"
+                    : DateBox.Date > DateTime.Today ? "歸還日期不能晚於今天。" : $"歸還日期不能早於借出日期（{loan.LentAt:yyyy/MM/dd}）。", QtyBox);
+                DateBox.FocusBox();
+                return;
+            }
+            _result = new ReturnInput(loan, qty, CategoryService.Normalize(NoteBox.Text), date);
             DialogResult = true;
         }
     }

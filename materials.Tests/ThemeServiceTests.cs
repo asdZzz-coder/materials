@@ -93,6 +93,9 @@ namespace materials.Tests
         [InlineData("StockDialog.xaml")]
         [InlineData("ReturnDialog.xaml")]
         [InlineData("RecordsWindow.xaml")]
+        [InlineData("IssueWindow.xaml")]
+        [InlineData("SlipWindow.xaml")]
+        [InlineData("DateField.xaml")]
         public void Xaml_UsesOnlyDynamicPaletteBrushes(string file)
         {
             var xaml = ReadXaml(file);

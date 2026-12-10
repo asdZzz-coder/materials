@@ -30,6 +30,7 @@
     <Compile Include="..\materials\Models\MaterialItem.cs" Link="Source\MaterialItem.cs" />
     <Compile Include="..\materials\Models\StockRecord.cs" Link="Source\StockRecord.cs" />
     <Compile Include="..\materials\Services\StockService.cs" Link="Source\StockService.cs" />
+    <Compile Include="..\materials\Services\DateText.cs" Link="Source\DateText.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -31,6 +31,10 @@ namespace materials
         private readonly List<StockRecord> _records;
         private readonly List<Loan> _loans;
 
+        // 出貨單設定：抬頭、出料後要不要自動開啟出貨單
+        private string _slipTitle;
+        private bool _openSlipAfterIssue;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -43,6 +47,8 @@ namespace materials
             _units = UnitService.Clean(data.Units);
             _records = data.Records;
             _loans = data.Loans;
+            _slipTitle = data.SlipTitle;
+            _openSlipAfterIssue = data.OpenSlipAfterIssue;
             RelinkStock();
             _view = CollectionViewSource.GetDefaultView(_items);
             _view.SortDescriptions.Add(new SortDescription(nameof(MaterialItem.Name), ListSortDirection.Ascending));
@@ -351,8 +357,8 @@ namespace materials
             MaterialList.SelectedItem = item;
             var menu = MaterialList.ContextMenu;
             menu.Items.Clear();
-            menu.Items.Add(MenuEntry("存入…", () => DoStock(RecordKind.In, item)));
-            menu.Items.Add(MenuEntry("拿出…", () => DoStock(RecordKind.Out, item)));
+            menu.Items.Add(MenuEntry("入庫…", () => DoStock(RecordKind.In, item)));
+            menu.Items.Add(MenuEntry("出料…", () => IssueStock(item)));
             menu.Items.Add(MenuEntry("借出…", () => DoStock(RecordKind.Lend, item)));
             if (item.HasLent) menu.Items.Add(MenuEntry("歸還…", () => ReturnLoan(item)));
             menu.Items.Add(MenuEntry("查看出入紀錄", () => OpenRecords(item, loansTab: false)));
@@ -451,25 +457,71 @@ namespace materials
             QtyBox.Text = QuantityText.Format(QuantityText.Adjust(qty, delta));
         }
 
-        // ---------- 出入庫：存入 / 拿出 / 借出 / 歸還 ----------
+        // ---------- 出入庫：入庫 / 出料（出貨單）/ 借出 / 歸還 ----------
 
         /// <summary>紀錄與借出單重新對上物料，並更新每項物料的「借出中」數量。</summary>
         private void RelinkStock()
         {
             StockService.Relink(_items, _loans.Concat<IItemRef>(_records).ToList());
             var lent = StockService.Outstanding(_loans);
-            foreach (var i in _items) i.LentQuantity = lent.GetValueOrDefault(i.Id);
+            var overdue = _loans.Where(l => l.IsOverdue).Select(l => l.ItemId).ToHashSet();
+            foreach (var i in _items)
+            {
+                i.LentQuantity = lent.GetValueOrDefault(i.Id);
+                i.LentOverdue = overdue.Contains(i.Id);
+            }
         }
 
         private void StockIn_Click(object sender, RoutedEventArgs e) => DoStock(RecordKind.In);
 
-        private void TakeOut_Click(object sender, RoutedEventArgs e) => DoStock(RecordKind.Out);
+        private void Issue_Click(object sender, RoutedEventArgs e) => IssueStock(MaterialList.SelectedItem as MaterialItem);
 
         private void Lend_Click(object sender, RoutedEventArgs e) => DoStock(RecordKind.Lend);
 
         private void Return_Click(object sender, RoutedEventArgs e) => ReturnLoan(MaterialList.SelectedItem as MaterialItem);
 
-        /// <summary>存入、拿出、借出：問數量（與用途 / 借用人），改庫存、記一筆紀錄並存檔。</summary>
+        /// <summary>
+        /// 出料：可以一次拿好幾項（first 是先放進去的那項），寫領料人、日期、用途；
+        /// 存檔後依設定開啟出貨單預覽，可以列印。
+        /// </summary>
+        private void IssueStock(MaterialItem? first)
+        {
+            const string title = "出料";
+            if (!_items.Any(i => i.Quantity > 0))
+            {
+                MessageBox.Show("目前所有物料的庫存都是 0，沒有東西可以出料。", title);
+                return;
+            }
+            if (first is { Quantity: <= 0 })
+            {
+                MessageBox.Show($"「{first.Name}」目前庫存是 0，可以在出料視窗加入其他物料。", title);
+                first = null;
+            }
+            var input = IssueWindow.Ask(this, _items.ToList(), _records, first, _openSlipAfterIssue);
+            if (input == null) return;
+
+            var slipNo = StockService.NextSlipNo(_records, input.Date);
+            var records = StockService.Issue(input.Lines, input.Taker, input.Purpose, input.Date, DateTime.Now, slipNo);
+            _records.AddRange(records);
+            _openSlipAfterIssue = input.OpenSlip;
+            var selected = MaterialList.SelectedItem as MaterialItem;
+            AfterStockChange(input.Lines.Any(l => l.Item == selected) ? selected : null);
+            StatusText.Text = $"已出料 {records.Count} 項給 {input.Taker}（出貨單 {slipNo}）";
+            if (input.OpenSlip) OpenSlip(slipNo);
+        }
+
+        /// <summary>開啟出貨單預覽（可列印）；關閉時記住改過的抬頭。</summary>
+        private void OpenSlip(string slipNo)
+        {
+            if (StockService.Slip(_records, slipNo) is not { } slip) return;
+            var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+            var title = SlipWindow.Open(owner, slip, _slipTitle);
+            if (title == _slipTitle) return;
+            _slipTitle = title;
+            PersistAndRefresh();
+        }
+
+        /// <summary>入庫、借出：問數量、日期（與說明 / 借用人 / 預計歸還），改庫存、記一筆紀錄並存檔。</summary>
         private void DoStock(RecordKind kind, MaterialItem? item = null)
         {
             var name = StockService.KindName(kind);
@@ -494,13 +546,10 @@ namespace materials
             switch (kind)
             {
                 case RecordKind.In:
-                    _records.Add(StockService.StockIn(item, input.Quantity, input.Purpose, now));
-                    break;
-                case RecordKind.Out:
-                    _records.Add(StockService.TakeOut(item, input.Quantity, input.Purpose, now));
+                    _records.Add(StockService.StockIn(item, input.Quantity, input.Purpose, now, input.Date));
                     break;
                 case RecordKind.Lend:
-                    var (loan, record) = StockService.Lend(item, input.Quantity, input.Borrower, input.Purpose, now);
+                    var (loan, record) = StockService.Lend(item, input.Quantity, input.Borrower, input.Purpose, now, input.Date, input.Due);
                     _loans.Add(loan);
                     _records.Add(record);
                     break;
@@ -508,7 +557,7 @@ namespace materials
             AfterStockChange(item);
             var amount = (QuantityText.Format(input.Quantity) + " " + item.Unit.Trim()).Trim();
             StatusText.Text = kind == RecordKind.Lend
-                ? $"已借出「{item.Name}」{amount} 給 {input.Borrower}，庫存剩 {item.QuantityDisplay}"
+                ? $"已借出「{item.Name}」{amount} 給 {input.Borrower}" + (input.Due is { } due ? $"，預計 {due:yyyy/MM/dd} 歸還" : "")
                 : $"已{name}「{item.Name}」{amount}，庫存 {item.QuantityDisplay}";
         }
 
@@ -531,7 +580,7 @@ namespace materials
             if (input == null) return false;
 
             var target = StockService.FindItem(_items, input.Loan);
-            _records.Add(StockService.Return(input.Loan, target, input.Quantity, input.Note, DateTime.Now));
+            _records.Add(StockService.Return(input.Loan, target, input.Quantity, input.Note, DateTime.Now, input.Date));
             AfterStockChange(target);
             var amount = (QuantityText.Format(input.Quantity) + " " + input.Loan.Unit.Trim()).Trim();
             StatusText.Text = target == null
@@ -563,13 +612,17 @@ namespace materials
             }
             var who = string.Join("、", open.GroupBy(l => l.Borrower, StringComparer.CurrentCultureIgnoreCase)
                 .Select(g => $"{g.Key} {QuantityText.Format(g.Sum(l => l.Outstanding))}"));
-            LoanInfoText.Text = $"借出中 {(QuantityText.Format(item!.LentQuantity) + " " + item.Unit.Trim()).Trim()}：{who}";
-            LoanInfoText.ToolTip = LoanInfoText.Text;
+            int overdue = open.Count(l => l.IsOverdue);
+            LoanInfoText.Text = $"借出中 {(QuantityText.Format(item!.LentQuantity) + " " + item.Unit.Trim()).Trim()}：{who}"
+                + (overdue > 0 ? $"（{overdue} 筆已逾期）" : "");
+            LoanInfoText.ToolTip = string.Join("\n", open.Select(l => $"{l.Borrower} {l.OutstandingDisplay}" +
+                (l.DueDisplay.Length > 0 ? $" · {l.DueDisplay}" : "")));
+            LoanInfoText.SetResourceReference(TextBlock.ForegroundProperty, overdue > 0 ? "DangerBrush" : "WarnBrush");
             LoanInfoText.Visibility = Visibility.Visible;
         }
 
         private void OpenRecords(MaterialItem? item, bool loansTab) =>
-            RecordsWindow.Open(this, _records, _loans, item, loansTab, loan => ReturnLoan(null, loan));
+            RecordsWindow.Open(this, _records, _loans, item, loansTab, loan => ReturnLoan(null, loan), OpenSlip);
 
         private void Records_Click(object sender, RoutedEventArgs e) =>
             OpenRecords(null, loansTab: _loans.Any(l => l.IsOpen));
@@ -747,6 +800,7 @@ namespace materials
                 DataStore.Save(new MaterialData
                 {
                     Items = _items.ToList(), Categories = _categories, Units = _units, Records = _records, Loans = _loans,
+                    SlipTitle = _slipTitle, OpenSlipAfterIssue = _openSlipAfterIssue,
                 });
             }
             catch (Exception ex)

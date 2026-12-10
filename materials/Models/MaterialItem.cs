@@ -20,6 +20,7 @@ namespace materials.Models
         private string _note = "";
         private DateTime _updatedAt = DateTime.Now;
         private decimal _lentQuantity;
+        private bool _lentOverdue;
 
         /// <summary>固定識別碼，出入庫紀錄與借出單靠它對應物料（舊版存檔沒有，載入時自動補上）。</summary>
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -43,6 +44,10 @@ namespace materials.Models
         /// <summary>借出未還的數量（由借出單算出，不存檔）；不算在 Quantity（在庫數量）裡。</summary>
         [JsonIgnore]
         public decimal LentQuantity { get => _lentQuantity; set => Set(ref _lentQuantity, value, nameof(LentDisplay), nameof(HasLent)); }
+
+        /// <summary>有借出已經過了預計歸還日（由借出單算出，不存檔）；清單上的借出徽章改成紅色。</summary>
+        [JsonIgnore]
+        public bool LentOverdue { get => _lentOverdue; set => Set(ref _lentOverdue, value); }
 
         // 螢幕閱讀器與 UI 自動化讀到的名稱（不影響存檔）
         public override string ToString() => Name;

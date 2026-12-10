@@ -12,8 +12,8 @@ namespace materials.Services
     {
         public static readonly string[] Headers = { "名稱", "分類", "規格", "數量", "單位", "備註" };
 
-        public static readonly string[] RecordHeaders = { "時間", "動作", "名稱", "規格", "數量", "單位", "用途 / 說明", "借用人", "之後庫存" };
-        public static readonly string[] LoanHeaders = { "借出時間", "名稱", "規格", "借用人", "用途", "借出數量", "已還", "未還", "單位" };
+        public static readonly string[] RecordHeaders = { "時間", "動作", "名稱", "規格", "數量", "單位", "用途 / 說明", "借用人 / 領料人", "之後庫存", "出貨單號" };
+        public static readonly string[] LoanHeaders = { "借出時間", "名稱", "規格", "借用人", "用途", "借出數量", "已還", "未還", "單位", "預計歸還" };
 
         public static void Export(IEnumerable<MaterialItem> items, string path,
             IEnumerable<StockRecord>? records = null, IEnumerable<Loan>? loans = null)
@@ -51,11 +51,12 @@ namespace materials.Services
                     rs.Cell(row, 2).SetValue(StockService.KindName(x.Kind));
                     rs.Cell(row, 3).SetValue(Escape(x.ItemName));
                     rs.Cell(row, 4).SetValue(Escape(x.ItemSpec));
-                    rs.Cell(row, 5).SetValue(StockService.Adds(x.Kind) ? x.Quantity : -x.Quantity); // 拿出、借出記成負數，方便加總
+                    rs.Cell(row, 5).SetValue(StockService.Adds(x.Kind) ? x.Quantity : -x.Quantity); // 出料、借出記成負數，方便加總
                     rs.Cell(row, 6).SetValue(Escape(x.Unit));
                     rs.Cell(row, 7).SetValue(Escape(x.Purpose));
                     rs.Cell(row, 8).SetValue(Escape(x.Borrower));
                     rs.Cell(row, 9).SetValue(x.Balance);
+                    rs.Cell(row, 10).SetValue(x.SlipNo);
                     row++;
                 }
                 rs.Columns().AdjustToContents();
@@ -76,6 +77,11 @@ namespace materials.Services
                     ls.Cell(row, 7).SetValue(l.Returned);
                     ls.Cell(row, 8).SetValue(l.Outstanding);
                     ls.Cell(row, 9).SetValue(Escape(l.Unit));
+                    if (l.DueDate is { } due)
+                    {
+                        ls.Cell(row, 10).SetValue(due);
+                        ls.Cell(row, 10).Style.DateFormat.Format = "yyyy/mm/dd";
+                    }
                     row++;
                 }
                 ls.Columns().AdjustToContents();

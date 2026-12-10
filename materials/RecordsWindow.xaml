@@ -9,7 +9,7 @@
         FontFamily="{StaticResource UiFont}"
         Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True">
-    <!-- 兩個分頁：借出中（可直接歸還）、出入紀錄（存入 / 拿出 / 借出 / 歸還，最新的在上面） -->
+    <!-- 兩個分頁：借出中（可直接歸還）、出入紀錄（入庫 / 出料 / 借出 / 歸還，最新的在上面；出料可重印出貨單） -->
     <Window.Resources>
         <!-- 分頁按鈕：目前的分頁由程式設成淡強調色底 -->
         <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
@@ -18,7 +18,7 @@
             <Setter Property="BorderBrush" Value="Transparent"/>
         </Style>
 
-        <!-- 動作徽章：存入 / 歸還綠色、拿出主色、借出琥珀色 -->
+        <!-- 動作徽章：入庫 / 歸還綠色、出料主色、借出琥珀色 -->
         <Style x:Key="KindBadge" TargetType="Border">
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="0,4"/>
@@ -122,8 +122,8 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource WarnSoftBrush}">
-                                    <TextBlock Text="&#xE72D;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource WarnBrush}"
+                                <Border x:Name="IconBox" Width="40" Height="40" CornerRadius="12" Background="{DynamicResource WarnSoftBrush}">
+                                    <TextBlock x:Name="IconText" Text="&#xE72D;" Style="{StaticResource Icon}" FontSize="16" Foreground="{DynamicResource WarnBrush}"
                                                HorizontalAlignment="Center"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
@@ -131,9 +131,9 @@
                                     <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
                                                TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Detail}"/>
                                 </StackPanel>
-                                <Border Grid.Column="2" CornerRadius="8" Padding="10,4" VerticalAlignment="Center" Margin="0,0,10,0"
+                                <Border x:Name="QtyBox" Grid.Column="2" CornerRadius="8" Padding="10,4" VerticalAlignment="Center" Margin="0,0,10,0"
                                         Background="{DynamicResource WarnSoftBrush}">
-                                    <TextBlock Text="{Binding QuantityDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"/>
+                                    <TextBlock x:Name="QtyText" Text="{Binding QuantityDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"/>
                                 </Border>
                                 <Button Grid.Column="3" Padding="12,6" FontSize="12" Click="ReturnLoan_Click">
                                     <StackPanel Orientation="Horizontal">
@@ -142,6 +142,16 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
+                            <!-- 過了預計歸還日：改成紅色提醒 -->
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                                    <Setter TargetName="IconBox" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+                                    <Setter TargetName="IconText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                    <Setter TargetName="IconText" Property="Text" Value="&#xE7BA;"/>
+                                    <Setter TargetName="QtyBox" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+                                    <Setter TargetName="QtyText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -161,7 +171,16 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+                                <!-- 出料紀錄：可以再開出貨單來列印 -->
+                                <Button x:Name="SlipButton" Grid.Column="3" Padding="10,6" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        ToolTip="開啟這張出貨單（可以列印）" Click="PrintSlip_Click" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
+                                        <TextBlock Text="出貨單"/>
+                                    </StackPanel>
+                                </Button>
                                 <Border Style="{StaticResource KindBadge}">
                                     <TextBlock Text="{Binding KindDisplay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                 </Border>
@@ -182,6 +201,9 @@
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding Detail}" Value="">
                                     <Setter TargetName="DetailText" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasSlip}" Value="True">
+                                    <Setter TargetName="SlipButton" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

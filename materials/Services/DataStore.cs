@@ -14,11 +14,17 @@ namespace materials.Services
         /// <summary>預設單位；舊版存檔沒有這個欄位時為 null，由 UnitService.Clean 補上預設清單。</summary>
         public List<string>? Units { get; set; }
 
-        /// <summary>出入庫紀錄（存入、拿出、借出、歸還），依時間先後。</summary>
+        /// <summary>出入庫紀錄（入庫、出料、借出、歸還），依時間先後。</summary>
         public List<StockRecord> Records { get; set; } = new();
 
         /// <summary>借出單（含已還清的）。</summary>
         public List<Loan> Loans { get; set; } = new();
+
+        /// <summary>出貨單最上面的抬頭（例如公司或部門名稱）；空字串表示不印。</summary>
+        public string SlipTitle { get; set; } = "";
+
+        /// <summary>出料後自動開啟出貨單（可列印）。</summary>
+        public bool OpenSlipAfterIssue { get; set; } = true;
     }
 
     /// <summary>

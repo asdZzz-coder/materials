@@ -2,10 +2,18 @@ using materials.Models;
 
 namespace materials.Services
 {
-    public enum StockError { None, QuantityNotPositive, NotEnoughStock, TooMuchStock, PurposeRequired, BorrowerRequired, MoreThanOutstanding, TextTooLong }
+    public enum StockError
+    {
+        None, QuantityNotPositive, NotEnoughStock, TooMuchStock, PurposeRequired, BorrowerRequired, TakerRequired,
+        NoLines, MoreThanOutstanding, TextTooLong, DueBeforeLend,
+    }
+
+    /// <summary>出料單的一行：哪項物料、拿走多少。</summary>
+    public record IssueLine(MaterialItem Item, decimal Quantity);
 
     /// <summary>
-    /// 出入庫：存入、拿出、借出、歸還。每個動作都會改物料的數量並留下一筆紀錄；
+    /// 出入庫：入庫、出料、借出、歸還。每個動作都會改物料的數量並留下一筆紀錄；
+    /// 出料一次可以拿好幾項，同一次的紀錄共用一個出貨單號，可以印成出貨單；
     /// 借出另外建立借出單，歸還時從借出單扣（可以分次還）。
     /// 這裡只放不碰畫面與檔案的邏輯，方便單元測試。
     /// </summary>
@@ -15,13 +23,13 @@ namespace materials.Services
 
         public static string KindName(RecordKind kind) => kind switch
         {
-            RecordKind.In => "存入",
-            RecordKind.Out => "拿出",
+            RecordKind.In => "入庫",
+            RecordKind.Out => "出料",
             RecordKind.Lend => "借出",
             _ => "歸還",
         };
 
-        /// <summary>存入、歸還會增加庫存；拿出、借出會減少。</summary>
+        /// <summary>入庫、歸還會增加庫存；出料、借出會減少。</summary>
         public static bool Adds(RecordKind kind) => kind is RecordKind.In or RecordKind.Return;
 
         public static string ItemDisplay(string name, string spec) =>
@@ -34,9 +42,23 @@ namespace materials.Services
             var d => $"{d} 天前",
         };
 
+        /// <summary>預計歸還的說明：沒填為空字串；過期顯示逾期幾天。</summary>
+        public static string DueText(DateTime? due, DateTime today)
+        {
+            if (due is not { } d) return "";
+            int days = (d.Date - today.Date).Days;
+            return days switch
+            {
+                < 0 => $"已逾期 {-days} 天（預計 {d:yyyy/MM/dd} 歸還）",
+                0 => "今天要還",
+                1 => "明天要還",
+                _ => $"預計 {d:yyyy/MM/dd} 歸還（還有 {days} 天）",
+            };
+        }
+
         /// <summary>
         /// 檢查一個動作能不能做。onHand 是目前庫存；歸還時 outstanding 是借出單還沒還的數量。
-        /// 拿出一定要寫用在哪裡，借出一定要寫借給誰。
+        /// 出料一定要寫用在哪裡，借出一定要寫借給誰（出料的領料人在 CheckIssue 檢查）。
         /// </summary>
         public static StockError Check(RecordKind kind, decimal onHand, decimal quantity,
             string? purpose = null, string? borrower = null, decimal outstanding = 0)
@@ -86,38 +108,101 @@ namespace materials.Services
             item.UpdatedAt = now;
         }
 
-        public static StockRecord StockIn(MaterialItem item, decimal quantity, string? note, DateTime now)
+        /// <param name="date">入庫日期（只取日期，時刻用 now 的）；null 表示今天。</param>
+        public static StockRecord StockIn(MaterialItem item, decimal quantity, string? note, DateTime now, DateTime? date = null)
         {
             Ensure(Check(RecordKind.In, item.Quantity, quantity, note));
             Touch(item, quantity, now);
             return Ref(new StockRecord
             {
-                Kind = RecordKind.In, Quantity = quantity, Purpose = CategoryService.Normalize(note), Time = now, Balance = item.Quantity,
+                Kind = RecordKind.In, Quantity = quantity, Purpose = CategoryService.Normalize(note),
+                Time = DateText.AtNow(date ?? now, now), Balance = item.Quantity,
             }, item);
         }
 
-        public static StockRecord TakeOut(MaterialItem item, decimal quantity, string purpose, DateTime now)
+        /// <summary>
+        /// 檢查出料單：至少一項、要寫領料人與用途、每項數量大於 0 且不超過庫存
+        /// （同一項物料出現兩次時合計檢查）。回傳第一個問題與第幾行（-1 表示不是某一行的問題）。
+        /// </summary>
+        public static (StockError Error, int Line) CheckIssue(IReadOnlyList<IssueLine> lines, string? taker, string? purpose)
         {
-            Ensure(Check(RecordKind.Out, item.Quantity, quantity, purpose));
-            Touch(item, -quantity, now);
-            return Ref(new StockRecord
+            taker = CategoryService.Normalize(taker);
+            purpose = CategoryService.Normalize(purpose);
+            if (lines.Count == 0) return (StockError.NoLines, -1);
+            if (taker.Length == 0) return (StockError.TakerRequired, -1);
+            if (purpose.Length == 0) return (StockError.PurposeRequired, -1);
+            if (taker.Length > MaxTextLength || purpose.Length > MaxTextLength) return (StockError.TextTooLong, -1);
+            var used = new Dictionary<MaterialItem, decimal>(ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < lines.Count; i++)
             {
-                Kind = RecordKind.Out, Quantity = quantity, Purpose = CategoryService.Normalize(purpose), Time = now, Balance = item.Quantity,
-            }, item);
+                var (item, qty) = lines[i];
+                if (qty <= 0) return (StockError.QuantityNotPositive, i);
+                used[item] = used.GetValueOrDefault(item) + qty;
+                if (used[item] > item.Quantity) return (StockError.NotEnoughStock, i);
+            }
+            return (StockError.None, -1);
         }
 
-        public static (Loan Loan, StockRecord Record) Lend(MaterialItem item, decimal quantity, string borrower, string? purpose, DateTime now)
+        /// <summary>
+        /// 出料：一次拿走好幾項，每項記一筆紀錄，共用同一個出貨單號。
+        /// date 是出料日期（只取日期，時刻用 now 的，同一天的紀錄仍照先後排）。
+        /// </summary>
+        public static List<StockRecord> Issue(IReadOnlyList<IssueLine> lines, string taker, string purpose,
+            DateTime date, DateTime now, string slipNo)
+        {
+            Ensure(CheckIssue(lines, taker, purpose).Error);
+            var time = DateText.AtNow(date, now);
+            var records = new List<StockRecord>();
+            foreach (var (item, qty) in lines)
+            {
+                Touch(item, -qty, now);
+                records.Add(Ref(new StockRecord
+                {
+                    Kind = RecordKind.Out, Quantity = qty, Borrower = CategoryService.Normalize(taker),
+                    Purpose = CategoryService.Normalize(purpose), SlipNo = slipNo, Time = time, Balance = item.Quantity,
+                }, item));
+            }
+            return records;
+        }
+
+        /// <summary>下一個出貨單號：出料日期 + 當天流水號，例如 20261210-001。</summary>
+        public static string NextSlipNo(IEnumerable<StockRecord> records, DateTime date)
+        {
+            var prefix = date.ToString("yyyyMMdd") + "-";
+            int last = records.Where(r => r.SlipNo.StartsWith(prefix, StringComparison.Ordinal))
+                              .Select(r => int.TryParse(r.SlipNo[prefix.Length..], out var n) ? n : 0)
+                              .DefaultIfEmpty(0).Max();
+            return prefix + (last + 1).ToString("000");
+        }
+
+        /// <summary>從紀錄把一張出貨單組回來（重印用）；找不到這個單號時回傳 null。</summary>
+        public static IssueSlip? Slip(IEnumerable<StockRecord> records, string slipNo)
+        {
+            var rows = records.Where(r => r.Kind == RecordKind.Out && r.SlipNo == slipNo).ToList();
+            if (rows.Count == 0) return null;
+            var first = rows[0];
+            return new IssueSlip(slipNo, first.Time, first.Borrower, first.Purpose,
+                rows.Select(r => new SlipLine(r.ItemName, r.ItemSpec, r.Quantity, r.Unit)).ToList());
+        }
+
+        /// <param name="date">借出日期（只取日期）；null 表示今天。</param>
+        /// <param name="due">預計歸還日期；null 表示沒填。不能早於借出日期。</param>
+        public static (Loan Loan, StockRecord Record) Lend(MaterialItem item, decimal quantity, string borrower, string? purpose, DateTime now,
+            DateTime? date = null, DateTime? due = null)
         {
             Ensure(Check(RecordKind.Lend, item.Quantity, quantity, purpose, borrower));
+            var time = DateText.AtNow(date ?? now, now);
+            if (due is { } d && d.Date < time.Date) Ensure(StockError.DueBeforeLend);
             Touch(item, -quantity, now);
             var loan = Ref(new Loan
             {
-                Borrower = CategoryService.Normalize(borrower), Purpose = CategoryService.Normalize(purpose), Quantity = quantity, LentAt = now,
+                Borrower = CategoryService.Normalize(borrower), Purpose = CategoryService.Normalize(purpose), Quantity = quantity, LentAt = time,
+                DueDate = due?.Date,
             }, item);
             var record = Ref(new StockRecord
             {
                 Kind = RecordKind.Lend, Quantity = quantity, Borrower = loan.Borrower, Purpose = loan.Purpose,
-                LoanId = loan.Id, Time = now, Balance = item.Quantity,
+                LoanId = loan.Id, Time = time, Balance = item.Quantity,
             }, item);
             return (loan, record);
         }
@@ -125,17 +210,19 @@ namespace materials.Services
         /// <summary>
         /// 歸還（可以只還一部分）。物料已經被刪掉時 item 傳 null：只把借出單結清，不加回庫存。
         /// </summary>
-        public static StockRecord Return(Loan loan, MaterialItem? item, decimal quantity, string? note, DateTime now)
+        /// <param name="date">歸還日期（只取日期）；null 表示今天。</param>
+        public static StockRecord Return(Loan loan, MaterialItem? item, decimal quantity, string? note, DateTime now, DateTime? date = null)
         {
             Ensure(Check(RecordKind.Return, item?.Quantity ?? 0, quantity, note, outstanding: loan.Outstanding));
+            var time = DateText.AtNow(date ?? now, now);
             loan.Returned += quantity;
-            if (!loan.IsOpen) loan.ReturnedAt = now;
+            if (!loan.IsOpen) loan.ReturnedAt = time;
             if (item != null) Touch(item, quantity, now);
             var record = new StockRecord
             {
                 ItemId = loan.ItemId, ItemName = item?.Name ?? loan.ItemName, ItemSpec = item?.Spec ?? loan.ItemSpec, Unit = loan.Unit,
                 Kind = RecordKind.Return, Quantity = quantity, Borrower = loan.Borrower, Purpose = CategoryService.Normalize(note),
-                LoanId = loan.Id, Time = now, Balance = item?.Quantity ?? 0,
+                LoanId = loan.Id, Time = time, Balance = item?.Quantity ?? 0,
             };
             return record;
         }

@@ -129,7 +129,7 @@ namespace materials.Tests
             var path = Path.Combine(_root, "export.xlsx");
             var items = Sample();
             var now = new DateTime(2026, 10, 8, 9, 0, 0);
-            var takeOut = StockService.TakeOut(items[0], 2, "會議室", now);
+            var takeOut = StockService.Issue([new IssueLine(items[0], 2)], "小李", "會議室", now, now, "20261008-001")[0];
             var (loan, lend) = StockService.Lend(items[0], 1, "小王", "", now);
 
             ExcelService.Export(items, path, [takeOut, lend], [loan]);
@@ -138,8 +138,10 @@ namespace materials.Tests
             {
                 Assert.Equal(["物料", "出入紀錄", "借出中"], wb.Worksheets.Select(w => w.Name));
                 var rs = wb.Worksheet("出入紀錄");
-                Assert.Equal("拿出", rs.Cell(2, 2).GetString());
-                Assert.Equal(-2, rs.Cell(2, 5).GetDouble()); // 拿出記成負數
+                Assert.Equal("出料", rs.Cell(2, 2).GetString());
+                Assert.Equal(-2, rs.Cell(2, 5).GetDouble()); // 出料記成負數
+                Assert.Equal("小李", rs.Cell(2, 8).GetString());
+                Assert.Equal("20261008-001", rs.Cell(2, 10).GetString());
                 Assert.Equal("會議室", rs.Cell(2, 7).GetString());
                 Assert.Equal("小王", wb.Worksheet("借出中").Cell(2, 4).GetString());
             }

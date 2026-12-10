@@ -59,7 +59,7 @@
                     <!-- 借出徽章：有借出沒還時才出現 -->
                     <Border x:Name="LentBadge" CornerRadius="8" Padding="8,4" Margin="0,0,6,0" Visibility="Collapsed"
                             Background="{DynamicResource WarnSoftBrush}" ToolTip="借出未還">
-                        <TextBlock Text="{Binding LentDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"/>
+                        <TextBlock x:Name="LentText" Text="{Binding LentDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WarnBrush}"/>
                     </Border>
                     <!-- 數量徽章（在庫數量）：數量為 0 時變紅 -->
                     <Border x:Name="QtyBadge" CornerRadius="8" Padding="10,4"
@@ -79,6 +79,11 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding HasLent}" Value="True">
                     <Setter TargetName="LentBadge" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding LentOverdue}" Value="True">
+                    <Setter TargetName="LentBadge" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+                    <Setter TargetName="LentBadge" Property="ToolTip" Value="有借出已過預計歸還日"/>
+                    <Setter TargetName="LentText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -102,7 +107,7 @@
                         <TextBlock x:Name="ThemeIcon" Style="{StaticResource Icon}" Text="&#xE770;"/>
                     </Button>
                     <Border Width="1" Margin="4,8" Background="{DynamicResource LineBrush}"/>
-                    <Button Style="{StaticResource GhostButton}" ToolTip="查看借出中的物料與所有存入、拿出、借出、歸還紀錄" Click="Records_Click">
+                    <Button Style="{StaticResource GhostButton}" ToolTip="查看借出中的物料，以及所有入庫、出料、借出、歸還紀錄（可重印出貨單）" Click="Records_Click">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE81C;" Style="{StaticResource Icon}" Margin="0,0,8,0"/>
                             <TextBlock Text="出入紀錄"/>
@@ -378,21 +383,21 @@
                                 <TextBlock Text="出入庫" Style="{StaticResource FieldLabel}" Margin="2,0,0,0" VerticalAlignment="Center"/>
                             </DockPanel>
                             <UniformGrid Columns="4" Rows="1">
-                                <Button Margin="0,0,4,0" Padding="4,8" FontSize="12" ToolTip="放進來（例如採購、別的部門給的）" Click="StockIn_Click">
+                                <Button Margin="0,0,4,0" Padding="4,8" FontSize="12" ToolTip="東西進來（例如採購、別的部門給的），可以選日期" Click="StockIn_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,5,0"
                                                    Foreground="{DynamicResource SuccessBrush}"/>
-                                        <TextBlock Text="存入"/>
+                                        <TextBlock Text="入庫"/>
                                     </StackPanel>
                                 </Button>
-                                <Button Margin="2,0,2,0" Padding="4,8" FontSize="12" ToolTip="拿去用掉，要寫用在哪裡" Click="TakeOut_Click">
+                                <Button Margin="2,0,2,0" Padding="4,8" FontSize="12" ToolTip="東西拿走：寫誰拿走、日期、用在哪裡，一次可以出好幾項，完成後可印出貨單" Click="Issue_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE898;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,5,0"
                                                    Foreground="{DynamicResource AccentBrush}"/>
-                                        <TextBlock Text="拿出"/>
+                                        <TextBlock Text="出料"/>
                                     </StackPanel>
                                 </Button>
-                                <Button Margin="2,0,2,0" Padding="4,8" FontSize="12" ToolTip="借給別人，之後要歸還" Click="Lend_Click">
+                                <Button Margin="2,0,2,0" Padding="4,8" FontSize="12" ToolTip="借給別人，可以填預計歸還日期" Click="Lend_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE72D;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,5,0"
                                                    Foreground="{DynamicResource WarnBrush}"/>
