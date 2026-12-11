@@ -10,31 +10,6 @@
         Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True">
     <!-- 出料：一次可以拿好幾項；寫誰拿走、日期、用在哪裡，完成後可印出貨單 -->
-    <Window.Resources>
-        <!-- 選物料面板的一列：整列可按，滑過或鍵盤選到時出現底色 -->
-        <Style x:Key="PickerButton" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="8" Padding="10,6" Margin="0,0,0,2" Background="Transparent">
-                            <ContentPresenter/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
     <StackPanel Margin="22,18,22,20">
         <Grid Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
@@ -65,62 +40,14 @@
         <Border Height="14"/>
 
         <DockPanel Margin="0,0,0,6">
-            <Button x:Name="AddButton" DockPanel.Dock="Right" Padding="12,6" FontSize="12" Click="AddButton_Click">
+            <Button x:Name="AddButton" DockPanel.Dock="Right" Padding="12,6" FontSize="12" ToolTip="開啟選料視窗：可以篩分類、搜尋，一次勾好幾項" Click="AddButton_Click">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,6,0"/>
-                    <TextBlock Text="加入物料"/>
+                    <TextBlock Text="選擇物料…"/>
                 </StackPanel>
             </Button>
             <TextBlock x:Name="LinesLabel" Text="出料品項 *" Style="{StaticResource FieldLabel}" Margin="2,0,0,0" VerticalAlignment="Center"/>
         </DockPanel>
-
-        <!-- 選物料的面板：搜尋 + 清單（只列庫存大於 0 的） -->
-        <Popup x:Name="PickerPopup" PlacementTarget="{Binding ElementName=AddButton}" Placement="Bottom"
-               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="PickerPopup_Closed">
-            <Border Width="360" Margin="0,4,8,10" Padding="10" CornerRadius="10"
-                    Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.12"/>
-                </Border.Effect>
-                <StackPanel>
-                    <TextBox x:Name="PickerSearch" TextChanged="PickerSearch_TextChanged" PreviewKeyDown="PickerSearch_PreviewKeyDown"
-                             ToolTip="搜尋名稱或規格"/>
-                    <Grid Margin="0,8,0,0">
-                        <!-- 每項是一個按鈕：滑鼠點、Tab + Enter、螢幕閱讀器都能加入 -->
-                        <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="PickerList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Style="{StaticResource PickerButton}" Click="PickerItem_Click"
-                                            AutomationProperties.Name="{Binding Name}">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource MutedBrush}"
-                                                   VerticalAlignment="Center" Margin="10,0,6,0">
-                                            <Run Text="庫存"/>
-                                            <Run Text="{Binding QuantityDisplay, Mode=OneWay}"/>
-                                        </TextBlock>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock x:Name="SpecText" Text="{Binding Spec}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    </Button>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Spec}" Value="">
-                                            <Setter TargetName="SpecText" Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        </ScrollViewer>
-                        <TextBlock x:Name="PickerEmpty" Text="沒有符合的物料（庫存是 0 的不會列出）" FontSize="12" Margin="4,6"
-                                   Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
-                    </Grid>
-                </StackPanel>
-            </Border>
-        </Popup>
 
         <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
             <Grid>
@@ -158,7 +85,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-                <TextBlock x:Name="LinesEmpty" Text="還沒有品項，按右上「加入物料」選擇要拿走的東西" FontSize="12" Margin="2,10"
+                <TextBlock x:Name="LinesEmpty" Text="還沒有品項，按右上「選擇物料…」勾選要拿走的東西" FontSize="12" Margin="2,10"
                            Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
             </Grid>
         </Border>

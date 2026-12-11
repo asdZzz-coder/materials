@@ -165,6 +165,24 @@ namespace materials.Services
             return records;
         }
 
+        /// <summary>
+        /// 選料視窗列出的物料：只列有庫存的，符合分類篩選，
+        /// 關鍵字比對名稱、規格、單位、分類、備註（不分大小寫），依名稱排序。
+        /// </summary>
+        public static List<MaterialItem> Pickable(IEnumerable<MaterialItem> items, CategoryFilter category, string? keyword)
+        {
+            var k = (keyword ?? "").Trim();
+            return items.Where(i => i.Quantity > 0 && category.Matches(i) &&
+                                    (k.Length == 0 ||
+                                     i.Name.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                                     i.Spec.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                                     i.Unit.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                                     i.Category.Contains(k, StringComparison.OrdinalIgnoreCase) ||
+                                     i.Note.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                        .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList();
+        }
+
         /// <summary>下一個出貨單號：出料日期 + 當天流水號，例如 20261210-001。</summary>
         public static string NextSlipNo(IEnumerable<StockRecord> records, DateTime date)
         {

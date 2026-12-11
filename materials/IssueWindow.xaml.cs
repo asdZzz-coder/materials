@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using materials.Models;
 using materials.Services;
 
@@ -41,14 +40,17 @@ namespace materials
         }
 
         private readonly IReadOnlyList<MaterialItem> _items;
+        private readonly IReadOnlyList<string> _categories;
         private readonly IReadOnlyList<StockRecord> _records;
         private readonly ObservableCollection<LineRow> _lines = new();
         private IssueInput? _result;
 
-        private IssueWindow(IReadOnlyList<MaterialItem> items, IReadOnlyList<StockRecord> records, MaterialItem? first, bool openSlip)
+        private IssueWindow(IReadOnlyList<MaterialItem> items, IReadOnlyList<string> categories, IReadOnlyList<StockRecord> records,
+            MaterialItem? first, bool openSlip)
         {
             InitializeComponent();
             _items = items;
+            _categories = categories;
             _records = records;
             LineList.ItemsSource = _lines;
             _lines.CollectionChanged += (_, _) =>
@@ -71,10 +73,10 @@ namespace materials
 
         /// <param name="first">先放進品項的物料（主畫面選取的那項）；null 表示從空白開始。</param>
         /// <param name="openSlip">「出料後開啟出貨單」預設要不要勾。</param>
-        public static IssueInput? Ask(Window owner, IReadOnlyList<MaterialItem> items, IReadOnlyList<StockRecord> records,
-            MaterialItem? first, bool openSlip)
+        public static IssueInput? Ask(Window owner, IReadOnlyList<MaterialItem> items, IReadOnlyList<string> categories,
+            IReadOnlyList<StockRecord> records, MaterialItem? first, bool openSlip)
         {
-            var w = new IssueWindow(items, records, first, openSlip) { Owner = owner };
+            var w = new IssueWindow(items, categories, records, first, openSlip) { Owner = owner };
             return w.ShowDialog() == true ? w._result : null;
         }
 
@@ -104,60 +106,11 @@ namespace materials
 
         // ---------- 加入物料 ----------
 
-        // 面板開著時按按鈕：滑鼠一按下面板就先關了，接著的 Click 不要又把它打開
-        private DateTime _pickerClosedAt;
-
+        // 開啟選料視窗，勾選的物料依序加進出料清單（已在清單裡的不會重複）
         private void AddButton_Click(object sender, RoutedEventArgs e)
         {
-            if (AddButton.IsMouseOver && (DateTime.Now - _pickerClosedAt).TotalMilliseconds < 250) return;
-            PickerSearch.Clear();
-            FilterPicker();
-            PickerPopup.IsOpen = true;
-            PickerSearch.Focus();
-        }
-
-        private void PickerPopup_Closed(object? sender, EventArgs e) => _pickerClosedAt = DateTime.Now;
-
-        private void PickerSearch_TextChanged(object sender, TextChangedEventArgs e) => FilterPicker();
-
-        private void FilterPicker()
-        {
-            var keyword = PickerSearch.Text.Trim();
-            var list = _items.Where(i => i.Quantity > 0 &&
-                                         (keyword.Length == 0 ||
-                                          i.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                                          i.Spec.Contains(keyword, StringComparison.OrdinalIgnoreCase)))
-                             .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            PickerList.ItemsSource = list;
-            PickerEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        // 搜尋框按 Enter 直接加入第一個符合的；按 ↓ 移到清單（之後用 Tab / ↓↑ 選，Enter 加入）
-        private void PickerSearch_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            var first = PickerList.Items.OfType<MaterialItem>().FirstOrDefault();
-            if (first == null) return;
-            if (e.Key == Key.Enter)
-            {
-                PickItem(first);
-                e.Handled = true;
-            }
-            else if (e.Key == Key.Down)
-            {
-                (PickerList.ItemContainerGenerator.ContainerFromIndex(0) as UIElement)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-                e.Handled = true;
-            }
-        }
-
-        private void PickerItem_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is FrameworkElement { DataContext: MaterialItem item }) PickItem(item);
-        }
-
-        private void PickItem(MaterialItem item)
-        {
-            PickerPopup.IsOpen = false;
-            AddLine(item);
+            var picked = PickItemsWindow.Ask(this, _items, _categories, _lines.Select(l => l.Item));
+            foreach (var item in picked) AddLine(item);
         }
 
         /// <summary>加入一項；已經在清單裡的就把數量加 1（不超過庫存）。</summary>
@@ -231,7 +184,7 @@ namespace materials
             var name = index >= 0 ? lines[index].Item.Name : "";
             switch (error)
             {
-                case StockError.NoLines: ShowError("請按「加入物料」選擇要出料的東西。"); return;
+                case StockError.NoLines: ShowError("請按「選擇物料…」勾選要出料的東西。"); return;
                 case StockError.TakerRequired: ShowError("請寫上是誰拿走的（領料人）。", TakerBox); return;
                 case StockError.PurposeRequired: ShowError("請寫上拿去用在哪裡。", PurposeBox); return;
                 case StockError.TextTooLong: ShowError($"領料人和用途最多 {StockService.MaxTextLength} 個字。"); return;

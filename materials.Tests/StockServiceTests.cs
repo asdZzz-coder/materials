@@ -110,6 +110,27 @@ namespace materials.Tests
         }
 
         [Fact]
+        public void Pickable_FiltersByStockCategoryAndKeyword()
+        {
+            var items = new List<MaterialItem>
+            {
+                new() { Name = "原子筆", Category = "文具", Spec = "藍", Quantity = 5 },
+                new() { Name = "A4 紙", Category = "文具", Quantity = 0 },          // 沒庫存，不列
+                new() { Name = "束帶", Category = "五金", Note = "機台配線", Quantity = 100 },
+                new() { Name = "抹布", Category = "", Unit = "條", Quantity = 3 },
+            };
+            string Names(CategoryFilter f, string k) => string.Join(",", StockService.Pickable(items, f, k).Select(i => i.Name));
+
+            Assert.Equal(3, StockService.Pickable(items, CategoryFilter.All, "").Count);
+            Assert.Equal("原子筆", Names(CategoryFilter.Of("文具"), ""));
+            Assert.Equal("抹布", Names(CategoryFilter.Uncategorized, null!));
+            Assert.Equal("束帶", Names(CategoryFilter.All, "配線"));   // 備註
+            Assert.Equal("原子筆", Names(CategoryFilter.All, " 藍 "));  // 規格
+            Assert.Equal("束帶", Names(CategoryFilter.All, "五金"));   // 分類名稱
+            Assert.Equal("", Names(CategoryFilter.Of("五金"), "原子"));
+        }
+
+        [Fact]
         public void NextSlipNo_CountsPerDay()
         {
             var day = new DateTime(2026, 12, 10);

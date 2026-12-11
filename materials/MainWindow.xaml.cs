@@ -497,7 +497,7 @@ namespace materials
                 MessageBox.Show($"「{first.Name}」目前庫存是 0，可以在出料視窗加入其他物料。", title);
                 first = null;
             }
-            var input = IssueWindow.Ask(this, _items.ToList(), _records, first, _openSlipAfterIssue);
+            var input = IssueWindow.Ask(this, _items.ToList(), _categories, _records, first, _openSlipAfterIssue);
             if (input == null) return;
 
             var slipNo = StockService.NextSlipNo(_records, input.Date);
