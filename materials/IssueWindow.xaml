@@ -65,15 +65,27 @@
                                     <StackPanel VerticalAlignment="Center" Margin="2,0,10,0">
                                         <TextBlock Text="{Binding Display}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                    ToolTip="{Binding Display}"/>
-                                        <TextBlock Text="{Binding StockDisplay}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                        <TextBlock Text="{Binding StockDisplay}" FontSize="11">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding AtLimit}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                     <Grid Grid.Column="1">
-                                        <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" Padding="10,6,66,6"/>
+                                        <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" Padding="10,6,66,6"
+                                                 TextChanged="LineQty_TextChanged"/>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,2,0">
                                             <Button Content="&#xE738;" Style="{StaticResource FieldIconButton}" Width="28" Height="28" FontSize="12"
                                                     ToolTip="減 1" Click="LineMinus_Click"/>
                                             <Button Content="&#xE710;" Style="{StaticResource FieldIconButton}" Width="28" Height="28" FontSize="12"
-                                                    ToolTip="加 1" Click="LinePlus_Click"/>
+                                                    ToolTip="加 1（最多到庫存上限）" IsEnabled="{Binding CanIncrease}" Click="LinePlus_Click"/>
                                         </StackPanel>
                                     </Grid>
                                     <TextBlock Grid.Column="2" Text="{Binding Unit}" FontSize="13" VerticalAlignment="Center" Margin="8,0,0,0"

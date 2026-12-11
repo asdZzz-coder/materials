@@ -43,6 +43,16 @@ namespace materials.Tests
         }
 
         [Fact]
+        public void Adjust_WithLimit_StaysWithinLimit()
+        {
+            Assert.Equal(3m, QuantityText.Adjust(2m, 1, 3m));
+            Assert.Equal(3m, QuantityText.Adjust(3m, 1, 3m));
+            Assert.Equal(2.5m, QuantityText.Adjust(2m, 1, 2.5m));
+            Assert.Equal(1m, QuantityText.Adjust(2m, -1, 3m));
+            Assert.Equal(0m, QuantityText.Adjust(1m, 1, -1m));
+        }
+
+        [Fact]
         public void MaterialItem_DisplaysQuantityWithUnit()
         {
             var item = new MaterialItem { Name = "A4 紙", Quantity = 12.50m, Unit = "包" };

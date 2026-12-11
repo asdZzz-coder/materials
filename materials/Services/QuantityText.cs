@@ -27,5 +27,9 @@ namespace materials.Services
 
         /// <summary>加減數量，結果不會小於 0。</summary>
         public static decimal Adjust(decimal value, decimal delta) => Math.Clamp(value + delta, 0, Max);
+
+        /// <summary>加減數量，結果在 0 到 limit 之間（例如出料不能超過庫存）。</summary>
+        public static decimal Adjust(decimal value, decimal delta, decimal limit) =>
+            Math.Clamp(value + delta, 0, Math.Clamp(limit, 0, Max));
     }
 }

@@ -26,13 +26,24 @@ namespace materials
 
             public MaterialItem Item { get; }
             public string Display => StockService.ItemDisplay(Item.Name, Item.Spec);
-            public string StockDisplay => $"庫存 {Item.QuantityDisplay}";
             public string Unit => Item.Unit;
+
+            /// <summary>數量已經填到庫存上限。</summary>
+            public bool AtLimit => materials.Services.QuantityText.TryParse(_quantityText, out var q) && q >= Item.Quantity;
+            public bool CanIncrease => !AtLimit;
+            public string StockDisplay => AtLimit ? $"庫存 {Item.QuantityDisplay}（已到上限）" : $"庫存 {Item.QuantityDisplay}";
 
             public string QuantityText
             {
                 get => _quantityText;
-                set { _quantityText = value; OnChanged(); }
+                set
+                {
+                    _quantityText = value;
+                    OnChanged();
+                    OnChanged(nameof(AtLimit));
+                    OnChanged(nameof(CanIncrease));
+                    OnChanged(nameof(StockDisplay));
+                }
             }
 
             public event PropertyChangedEventHandler? PropertyChanged;
@@ -131,7 +142,18 @@ namespace materials
         private static void Step(object sender, decimal delta)
         {
             if (RowOf(sender) is { } row && QuantityText.TryParse(row.QuantityText, out var q))
-                row.QuantityText = QuantityText.Format(QuantityText.Adjust(q, delta));
+                row.QuantityText = QuantityText.Format(QuantityText.Adjust(q, delta, row.Item.Quantity));
+        }
+
+        // 手動打的數量超過庫存時，直接改成庫存上限
+        private void LineQty_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (sender is not TextBox box || box.DataContext is not LineRow row) return;
+            if (ErrorText != null) ErrorText.Visibility = Visibility.Collapsed;
+            if (!QuantityText.TryParse(box.Text, out var q) || q <= row.Item.Quantity) return;
+            box.Text = QuantityText.Format(row.Item.Quantity);
+            box.CaretIndex = box.Text.Length;
+            ShowError($"「{row.Item.Name}」庫存只有 {row.Item.QuantityDisplay}，數量最多只能填到 {QuantityText.Format(row.Item.Quantity)}。");
         }
 
         private void LinePlus_Click(object sender, RoutedEventArgs e) => Step(sender, 1);
