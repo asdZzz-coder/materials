@@ -158,4 +158,72 @@ namespace materials.Models
 
     /// <summary>一張出貨單（一次出料）：單號、日期、領料人、用途與品項。</summary>
     public record IssueSlip(string SlipNo, DateTime Date, string Taker, string Purpose, IReadOnlyList<SlipLine> Lines);
+
+    /// <summary>
+    /// 出入紀錄畫面的一張單據：同一個出貨單號的出料合成一張，其他動作（入庫、借出、歸還、舊版沒有單號的出料）一筆一張。
+    /// 只供畫面使用，不存檔。
+    /// </summary>
+    public sealed class RecordDoc : System.ComponentModel.INotifyPropertyChanged
+    {
+        private bool _isExpanded;
+
+        public RecordDoc(IReadOnlyList<StockRecord> lines)
+        {
+            if (lines.Count == 0) throw new ArgumentException("單據至少要有一筆紀錄", nameof(lines));
+            Lines = lines;
+        }
+
+        /// <summary>單據裡的每一筆紀錄（依出料時的順序）。</summary>
+        public IReadOnlyList<StockRecord> Lines { get; }
+
+        private StockRecord First => Lines[0];
+        public RecordKind Kind => First.Kind;
+        public string KindDisplay => First.KindDisplay;
+        public string SlipNo => First.SlipNo;
+        public bool HasSlip => SlipNo.Length > 0;
+        public DateTime Time => First.Time;
+
+        /// <summary>第一行：出貨單顯示單號，其他顯示物料名稱。</summary>
+        public string Title => HasSlip ? $"出貨單 {SlipNo}" : First.ItemDisplay;
+
+        /// <summary>出貨單的品項摘要，例如「A4 影印紙 2 包、原子筆 10 支」；其他單據為空字串。</summary>
+        public string ItemsSummary => HasSlip
+            ? string.Join("、", Lines.Select(l => $"{l.ItemName.Trim()} {QuantityText.Format(l.Quantity)} {l.Unit.Trim()}".Trim()))
+            : "";
+
+        /// <summary>誰、用在哪裡（出貨單的單號已經在標題，不再重複）。</summary>
+        public string Detail
+        {
+            get
+            {
+                if (!HasSlip) return First.Detail;
+                var parts = new List<string>();
+                if (First.Borrower.Trim().Length > 0) parts.Add("領料人 " + First.Borrower.Trim());
+                if (First.Purpose.Trim().Length > 0) parts.Add("用在：" + First.Purpose.Trim().ReplaceLineEndings(" "));
+                return string.Join(" · ", parts);
+            }
+        }
+
+        /// <summary>右邊的大字：出貨單是「共 N 項」，其他是「+5 包」這類數量。</summary>
+        public string QuantityDisplay => HasSlip ? $"共 {Lines.Count} 項" : First.QuantityDisplay;
+
+        /// <summary>右邊的小字：時間（單筆的再加上動作後的庫存）。</summary>
+        public string SubDisplay => HasSlip ? First.TimeDisplay : $"{First.TimeDisplay} · {First.BalanceDisplay}";
+
+        /// <summary>出貨單是否展開明細。</summary>
+        public bool IsExpanded
+        {
+            get => _isExpanded;
+            set
+            {
+                if (_isExpanded == value) return;
+                _isExpanded = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsExpanded)));
+            }
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public override string ToString() => Title;
+    }
 }

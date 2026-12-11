@@ -9,7 +9,7 @@
         FontFamily="{StaticResource UiFont}"
         Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True">
-    <!-- 兩個分頁：借出中（可直接歸還）、出入紀錄（入庫 / 出料 / 借出 / 歸還，最新的在上面；出料可重印出貨單） -->
+    <!-- 兩個分頁：借出中（可直接歸還）、出入紀錄（一張單據一列，最新的在上面；出料可展開明細、重印出貨單） -->
     <Window.Resources>
         <!-- 分頁按鈕：目前的分頁由程式設成淡強調色底 -->
         <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
@@ -92,7 +92,7 @@
                     <TextBox x:Name="SearchBox" Padding="34,8,12,8" TextChanged="Filter_Changed"/>
                     <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource SubtleBrush}"
                                Margin="12,0,0,0" IsHitTestVisible="False"/>
-                    <TextBlock Text="搜尋物料、用途、借用人" Margin="35,0,0,0" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock Text="搜尋物料、用途、人名、單號" Margin="35,0,0,0" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource SubtleBrush}"/>
@@ -163,47 +163,92 @@
         <!-- 出入紀錄 -->
         <Border x:Name="RecordsPage" Grid.Row="1" Style="{StaticResource Card}" Visibility="Collapsed">
             <Grid>
-                <ListBox x:Name="RecordList" Style="{StaticResource EntryListStyle}" VirtualizingPanel.IsVirtualizing="True">
+                <!-- 一張單據一列：出料依出貨單號合成一張（可展開明細、重印出貨單），其他動作一筆一張 -->
+                <ListBox x:Name="RecordList" Style="{StaticResource EntryListStyle}" VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.ScrollUnit="Pixel">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <!-- 出料紀錄：可以再開出貨單來列印 -->
-                                <Button x:Name="SlipButton" Grid.Column="3" Padding="10,6" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
-                                        ToolTip="開啟這張出貨單（可以列印）" Click="PrintSlip_Click" Visibility="Collapsed">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
-                                        <TextBlock Text="出貨單"/>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource KindBadge}">
+                                        <TextBlock Text="{Binding KindDisplay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="SummaryLine" Text="{Binding ItemsSummary}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                   Margin="0,2,0,0" ToolTip="{Binding ItemsSummary}"/>
+                                        <TextBlock x:Name="DetailText" Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Detail}"/>
                                     </StackPanel>
-                                </Button>
-                                <Border Style="{StaticResource KindBadge}">
-                                    <TextBlock Text="{Binding KindDisplay}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding QuantityDisplay}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                        <TextBlock Text="{Binding SubDisplay}" FontSize="11" Foreground="{DynamicResource SubtleBrush}"
+                                                   HorizontalAlignment="Right" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <!-- 出貨單：展開明細、開啟出貨單（可以列印） -->
+                                    <StackPanel x:Name="SlipButtons" Grid.Column="3" Orientation="Horizontal" Margin="12,0,0,0"
+                                                VerticalAlignment="Center" Visibility="Collapsed">
+                                        <Button x:Name="ExpandButton" Padding="10,6" FontSize="12" Margin="0,0,6,0" ToolTip="展開 / 收起這張單的品項"
+                                                Click="ToggleDoc_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock x:Name="ExpandIcon" Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,6,0"/>
+                                                <TextBlock x:Name="ExpandText" Text="明細"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Padding="10,6" FontSize="12" ToolTip="開啟這張出貨單（可以列印）" Click="PrintSlip_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
+                                                <TextBlock Text="出貨單"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- 展開的明細：每一項的數量與出料後庫存 -->
+                                <Border x:Name="LinesPanel" Margin="60,10,0,2" Padding="12,6" CornerRadius="10"
+                                        Background="{DynamicResource InputBgBrush}" Visibility="Collapsed">
+                                    <ItemsControl ItemsSource="{Binding Lines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="90"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding ItemDisplay}" FontSize="13" TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding ItemDisplay}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding QuantityDisplay}" FontSize="13" FontWeight="SemiBold"
+                                                               Margin="12,0,0,0"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding BalanceDisplay}" FontSize="12" HorizontalAlignment="Right"
+                                                               Foreground="{DynamicResource SubtleBrush}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </Border>
-                                <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding ItemDisplay}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock x:Name="DetailText" Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
-                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Detail}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding QuantityDisplay}" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource SubtleBrush}" HorizontalAlignment="Right" Margin="0,2,0,0">
-                                        <Run Text="{Binding TimeDisplay, Mode=OneWay}"/>
-                                        <Run Text="·"/>
-                                        <Run Text="{Binding BalanceDisplay, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Grid>
+                            </StackPanel>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding Detail}" Value="">
                                     <Setter TargetName="DetailText" Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding ItemsSummary}" Value="">
+                                    <Setter TargetName="SummaryLine" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding HasSlip}" Value="True">
-                                    <Setter TargetName="SlipButton" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="SlipButtons" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                    <Setter TargetName="LinesPanel" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="SummaryLine" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="ExpandIcon" Property="Text" Value="&#xE70E;"/>
+                                    <Setter TargetName="ExpandText" Property="Text" Value="收起"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

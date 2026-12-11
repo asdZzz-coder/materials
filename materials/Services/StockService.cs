@@ -204,20 +204,47 @@ namespace materials.Services
         }
 
         /// <summary>
-        /// 出貨單分頁：最後一頁要留合計、備註和簽名欄，所以放的行數比較少。
+        /// 把紀錄整理成單據：同一個出貨單號的出料合成一張，其他一筆一張。
+        /// 最新的在上面；同一時間的，後做的在上面。
+        /// </summary>
+        public static List<RecordDoc> Documents(IEnumerable<StockRecord> records)
+        {
+            var groups = new List<List<StockRecord>>();
+            var bySlip = new Dictionary<string, List<StockRecord>>();
+            foreach (var r in records)
+            {
+                if (r.Kind == RecordKind.Out && r.SlipNo.Length > 0)
+                {
+                    if (!bySlip.TryGetValue(r.SlipNo, out var lines))
+                    {
+                        lines = [];
+                        bySlip[r.SlipNo] = lines;
+                        groups.Add(lines);
+                    }
+                    lines.Add(r);
+                }
+                else
+                {
+                    groups.Add([r]);
+                }
+            }
+            return groups.Select(g => new RecordDoc(g)).Reverse().OrderByDescending(d => d.Time).ToList();
+        }
+
+        /// <summary>
+        /// 出貨單分頁：每頁放滿 rowsPerPage 筆才換頁，剩下的放最後一頁。
         /// 回傳每頁的（起始索引, 筆數）；至少一頁，最後一頁至少有一筆（沒有品項時除外）。
         /// </summary>
-        public static List<(int Start, int Count)> SlipPages(int lineCount, int rowsPerPage, int rowsOnLastPage)
+        public static List<(int Start, int Count)> SlipPages(int lineCount, int rowsPerPage)
         {
-            if (rowsOnLastPage < 1 || rowsPerPage < rowsOnLastPage) throw new ArgumentOutOfRangeException(nameof(rowsOnLastPage));
+            if (rowsPerPage < 1) throw new ArgumentOutOfRangeException(nameof(rowsPerPage));
             var pages = new List<(int, int)>();
             int start = 0, remaining = Math.Max(0, lineCount);
-            while (remaining > rowsOnLastPage)
+            while (remaining > rowsPerPage)
             {
-                int take = Math.Min(rowsPerPage, remaining - 1);
-                pages.Add((start, take));
-                start += take;
-                remaining -= take;
+                pages.Add((start, rowsPerPage));
+                start += rowsPerPage;
+                remaining -= rowsPerPage;
             }
             pages.Add((start, remaining));
             return pages;

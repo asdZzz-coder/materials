@@ -116,18 +116,22 @@ namespace materials
             LoansEmpty.Visibility = loans.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             LoansEmpty.Text = open.Count == 0 ? "目前沒有借出未還的物料" : "沒有符合的借出";
 
+            // 先整理成單據再篩選：一張出貨單只要有一項符合就整張列出，不會只剩部分品項
             var kind = (KindFilter.SelectedItem as KindOption)?.Kind;
-            var all = _records.Where(ItemMatches).ToList();
-            var records = all.Where(r => (kind == null || r.Kind == kind) &&
-                                         TextMatches(keyword, r.ItemName, r.ItemSpec, r.Borrower, r.Purpose, r.SlipNo))
-                             .Reverse().OrderByDescending(r => r.Time).ToList(); // 最新的在上面；同一時間的後做的在上面
-            RecordList.ItemsSource = records;
-            RecordsEmpty.Visibility = records.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            RecordsEmpty.Text = all.Count == 0 ? "還沒有出入紀錄\n在主畫面選取物料後，按「入庫」「出料」「借出」「歸還」就會記在這裡" : "沒有符合的紀錄";
+            var expanded = (RecordList.ItemsSource as IEnumerable<RecordDoc>)?.Where(d => d.IsExpanded).Select(d => d.Lines[0].Id).ToHashSet() ?? [];
+            var all = StockService.Documents(_records).Where(d => d.Lines.Any(ItemMatches)).ToList();
+            var docs = all.Where(d => (kind == null || d.Kind == kind) &&
+                                      (TextMatches(keyword, d.SlipNo) ||
+                                       d.Lines.Any(r => TextMatches(keyword, r.ItemName, r.ItemSpec, r.Borrower, r.Purpose))))
+                          .ToList();
+            foreach (var d in docs) d.IsExpanded = expanded.Contains(d.Lines[0].Id);
+            RecordList.ItemsSource = docs;
+            RecordsEmpty.Visibility = docs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RecordsEmpty.Text = all.Count == 0 ? "還沒有出入紀錄\n在主畫面選取物料後，按「入庫」「出料」「借出」「歸還」就會記在這裡" : "沒有符合的單據";
 
             SummaryText.Text = _loansTab
                 ? $"共 {loans.Count} 筆借出未還" + (overdue > 0 ? $"，其中 {overdue} 筆已過預計歸還日" : "")
-                : records.Count == all.Count ? $"共 {all.Count} 筆紀錄" : $"符合 {records.Count} 筆（共 {all.Count} 筆紀錄）";
+                : docs.Count == all.Count ? $"共 {all.Count} 張單據" : $"符合 {docs.Count} 張（共 {all.Count} 張單據）";
         }
 
         private void ReturnLoan_Click(object sender, RoutedEventArgs e)
@@ -138,8 +142,13 @@ namespace materials
 
         private void PrintSlip_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement { DataContext: StockRecord { HasSlip: true } record })
-                _printSlip(record.SlipNo);
+            if (sender is FrameworkElement { DataContext: RecordDoc { HasSlip: true } doc })
+                _printSlip(doc.SlipNo);
+        }
+
+        private void ToggleDoc_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: RecordDoc doc }) doc.IsExpanded = !doc.IsExpanded;
         }
     }
 }

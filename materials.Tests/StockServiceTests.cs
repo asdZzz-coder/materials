@@ -158,18 +158,40 @@ namespace materials.Tests
             Assert.Null(StockService.Slip(records, "沒有這張"));
         }
 
+        [Fact]
+        public void Documents_GroupsIssuesBySlipNo()
+        {
+            var paper = Item();
+            var pen = new MaterialItem { Name = "原子筆", Unit = "支", Quantity = 20 };
+            var records = new List<StockRecord> { StockService.StockIn(paper, 1, "補貨", Now) };
+            records.AddRange(StockService.Issue([new(paper, 2), new(pen, 3)], "小王", "週會", Now.AddMinutes(1), Now.AddMinutes(1), "20261008-001"));
+            records.Add(new StockRecord { Kind = RecordKind.Out, ItemName = "舊版拿出", Quantity = 1, Time = Now.AddMinutes(2) });
+            records.AddRange(StockService.Issue([new(pen, 1)], "小李", "簽到", Now.AddMinutes(3), Now.AddMinutes(3), "20261008-002"));
+
+            var docs = StockService.Documents(records);
+
+            Assert.Equal(["出貨單 20261008-002", "舊版拿出", "出貨單 20261008-001", "A4 紙（80g）"], docs.Select(d => d.Title));
+            var slip = docs[2];
+            Assert.Equal(2, slip.Lines.Count);
+            Assert.Equal("共 2 項", slip.QuantityDisplay);
+            Assert.Equal("A4 紙 2 包、原子筆 3 支", slip.ItemsSummary);
+            Assert.Equal("領料人 小王 · 用在：週會", slip.Detail);
+            Assert.False(docs[1].HasSlip);
+            Assert.Equal("", docs[3].ItemsSummary);
+        }
+
         [Theory]
         [InlineData(0, "0+0")]
         [InlineData(5, "0+5")]
-        [InlineData(18, "0+18")]
-        [InlineData(19, "0+18 18+1")]
-        [InlineData(30, "0+24 24+6")]
-        [InlineData(42, "0+24 24+18")]
-        [InlineData(43, "0+24 24+18 42+1")]
-        [InlineData(60, "0+24 24+24 48+12")]
-        public void SlipPages_LeavesRoomForSignaturesOnLastPage(int lines, string expected)
+        [InlineData(19, "0+19")]
+        [InlineData(26, "0+26")]
+        [InlineData(27, "0+26 26+1")]
+        [InlineData(43, "0+26 26+17")]
+        [InlineData(52, "0+26 26+26")]
+        [InlineData(60, "0+26 26+26 52+8")]
+        public void SlipPages_FillsEachPageBeforeBreaking(int lines, string expected)
         {
-            var pages = StockService.SlipPages(lines, 24, 18);
+            var pages = StockService.SlipPages(lines, 26);
             Assert.Equal(expected, string.Join(" ", pages.Select(p => $"{p.Start}+{p.Count}")));
         }
 

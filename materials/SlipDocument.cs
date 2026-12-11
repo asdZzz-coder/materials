@@ -19,10 +19,10 @@ namespace materials
         public const double PageWidth = 210 / 25.4 * 96;
         public const double PageHeight = 297 / 25.4 * 96;
 
-        /// <summary>中間頁的品項行數（下方只有「續下頁」）。</summary>
-        public const int RowsPerPage = 24;
-        /// <summary>最後一頁的品項行數（下方要留合計、備註和簽名欄）。</summary>
-        public const int RowsOnLastPage = 18;
+        /// <summary>每頁最多幾筆品項：放滿才換頁（最後一頁連簽名欄也放得下）。</summary>
+        public const int RowsPerPage = 26;
+        /// <summary>最後一頁品項少時，表格至少畫幾行（空白行讓表格撐滿整張紙）。</summary>
+        public const int MinRowsOnLastPage = 18;
 
         private static readonly FontFamily Font = new("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
         private static readonly Brush Ink = Frozen(0x1A, 0x1F, 0x29);
@@ -42,12 +42,12 @@ namespace materials
             return brush;
         }
 
-        public static int PageCount(IssueSlip slip) => StockService.SlipPages(slip.Lines.Count, RowsPerPage, RowsOnLastPage).Count;
+        public static int PageCount(IssueSlip slip) => StockService.SlipPages(slip.Lines.Count, RowsPerPage).Count;
 
         /// <summary>產生每一頁（每次呼叫都是新的物件，預覽和列印各用一份）。</summary>
         public static List<FrameworkElement> BuildPages(IssueSlip slip, string title, DateTime printedAt)
         {
-            var pages = StockService.SlipPages(slip.Lines.Count, RowsPerPage, RowsOnLastPage);
+            var pages = StockService.SlipPages(slip.Lines.Count, RowsPerPage);
             return pages.Select((p, i) => BuildPage(slip, title.Trim(), printedAt, i, pages.Count, p.Start, p.Count)).ToList();
         }
 
@@ -98,7 +98,7 @@ namespace materials
                 BorderBrush = GridLine,
                 BorderThickness = new Thickness(0, 0, lastCol ? 0 : Inner, lastRow ? 0 : Inner),
                 Background = fill ?? Brushes.Transparent,
-                Padding = new Thickness(10, 4, 10, 4),
+                Padding = new Thickness(10, 1, 10, 1),
                 Child = t,
             };
         }
@@ -119,7 +119,7 @@ namespace materials
 
             Place(body, Header(slip, title), 0, 0);
             Place(body, Info(slip), 1, 0);
-            Place(body, ItemTable(slip, start, count, last ? RowsOnLastPage : RowsPerPage, last), 2, 0);
+            Place(body, ItemTable(slip, start, count, last ? Math.Max(MinRowsOnLastPage, count) : RowsPerPage, last), 2, 0);
             Place(body, last ? Closing(slip) : ContinueNote(), 3, 0);
             Place(body, Footer(printedAt, page, pages), 4, 0);
             return root;
