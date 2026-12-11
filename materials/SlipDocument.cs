@@ -11,29 +11,44 @@ namespace materials
 {
     /// <summary>
     /// 出貨單的版面（A4 直式）與列印。預覽和列印用同一個版面產生器，所以看到的就是印出來的。
-    /// 紙上一律白底黑字，不跟著程式的深淺色主題。
+    /// 紙上一律白底，不跟著程式的深淺色主題；品項表格會撐滿整張紙，空白行留給手寫補充。
     /// </summary>
     internal static class SlipDocument
     {
         // A4 = 210 × 297 mm，WPF 單位是 1/96 英寸
         public const double PageWidth = 210 / 25.4 * 96;
         public const double PageHeight = 297 / 25.4 * 96;
-        private const double Margin = 56;
-        public const int RowsPerPage = 15;
+
+        /// <summary>中間頁的品項行數（下方只有「續下頁」）。</summary>
+        public const int RowsPerPage = 24;
+        /// <summary>最後一頁的品項行數（下方要留合計、備註和簽名欄）。</summary>
+        public const int RowsOnLastPage = 18;
 
         private static readonly FontFamily Font = new("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
-        private static readonly Brush Ink = Brushes.Black;
-        private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55));
-        private static readonly Brush Line = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x33));
-        private static readonly Brush HeaderFill = new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE));
+        private static readonly Brush Ink = Frozen(0x1A, 0x1F, 0x29);
+        private static readonly Brush Muted = Frozen(0x5B, 0x64, 0x70);
+        private static readonly Brush Accent = Frozen(0x1F, 0x3A, 0x5F);     // 深藍：標題、外框
+        private static readonly Brush AccentSoft = Frozen(0xE8, 0xEE, 0xF6); // 淡藍：標籤格、表頭
+        private static readonly Brush Zebra = Frozen(0xF6, 0xF8, 0xFB);      // 隔行底色
+        private static readonly Brush GridLine = Frozen(0xA9, 0xB4, 0xC2);
 
-        public static int PageCount(IssueSlip slip) => Math.Max(1, (slip.Lines.Count + RowsPerPage - 1) / RowsPerPage);
+        private const double Outer = 1.4; // 外框粗細
+        private const double Inner = 0.75; // 內格線粗細
+
+        private static Brush Frozen(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        public static int PageCount(IssueSlip slip) => StockService.SlipPages(slip.Lines.Count, RowsPerPage, RowsOnLastPage).Count;
 
         /// <summary>產生每一頁（每次呼叫都是新的物件，預覽和列印各用一份）。</summary>
         public static List<FrameworkElement> BuildPages(IssueSlip slip, string title, DateTime printedAt)
         {
-            int pages = PageCount(slip);
-            return Enumerable.Range(0, pages).Select(p => BuildPage(slip, title, printedAt, p, pages)).ToList();
+            var pages = StockService.SlipPages(slip.Lines.Count, RowsPerPage, RowsOnLastPage);
+            return pages.Select((p, i) => BuildPage(slip, title.Trim(), printedAt, i, pages.Count, p.Start, p.Count)).ToList();
         }
 
         private static TextBlock Text(string text, double size, FontWeight? weight = null, Brush? brush = null) => new()
@@ -42,142 +57,214 @@ namespace materials
             Foreground = brush ?? Ink, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
         };
 
-        private static FrameworkElement BuildPage(IssueSlip slip, string title, DateTime printedAt, int page, int pages)
+        private static void Place(Grid grid, UIElement element, int row, int col, int colSpan = 1)
         {
+            Grid.SetRow(element, row);
+            Grid.SetColumn(element, col);
+            if (colSpan > 1) Grid.SetColumnSpan(element, colSpan);
+            grid.Children.Add(element);
+        }
+
+        private static Grid Columns(params double[] widths)
+        {
+            // 正數 = 固定寬度；負數 = 依比例分剩下的寬度
+            var grid = new Grid();
+            foreach (var w in widths)
+                grid.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = w > 0 ? new GridLength(w) : new GridLength(-w, GridUnitType.Star),
+                });
+            return grid;
+        }
+
+        private static Border Box(UIElement child, Thickness? margin = null) => new()
+        {
+            BorderBrush = Accent, BorderThickness = new Thickness(Outer), Child = child, Margin = margin ?? new Thickness(0),
+        };
+
+        /// <summary>表格的一格：只畫右線和下線（最右欄、最下列不畫，交給外框），相鄰格線就不會重疊變粗。</summary>
+        private static Border Cell(string text, bool lastCol, bool lastRow, Brush? fill = null, double size = 13,
+            FontWeight? weight = null, Brush? brush = null, TextAlignment align = TextAlignment.Left, bool wrap = false)
+        {
+            var t = Text(text, size, weight, brush);
+            t.TextAlignment = align;
+            if (!wrap)
+            {
+                t.TextWrapping = TextWrapping.NoWrap;
+                t.TextTrimming = TextTrimming.CharacterEllipsis;
+            }
+            return new Border
+            {
+                BorderBrush = GridLine,
+                BorderThickness = new Thickness(0, 0, lastCol ? 0 : Inner, lastRow ? 0 : Inner),
+                Background = fill ?? Brushes.Transparent,
+                Padding = new Thickness(10, 4, 10, 4),
+                Child = t,
+            };
+        }
+
+        private static Border Label(string text, bool lastCol, bool lastRow) =>
+            Cell(text, lastCol, lastRow, AccentSoft, 12.5, FontWeights.SemiBold, Accent, TextAlignment.Center);
+
+        private static FrameworkElement BuildPage(IssueSlip slip, string title, DateTime printedAt, int page, int pages, int start, int count)
+        {
+            bool last = page == pages - 1;
             var root = new Grid { Width = PageWidth, Height = PageHeight, Background = Brushes.White };
-            var body = new DockPanel { Margin = new Thickness(Margin), LastChildFill = true };
+            root.Children.Add(new Border { Height = 8, VerticalAlignment = VerticalAlignment.Top, Background = Accent });
+
+            var body = new Grid { Margin = new Thickness(46, 40, 46, 28) };
+            foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
+                body.RowDefinitions.Add(new RowDefinition { Height = h });
             root.Children.Add(body);
 
-            // 頁尾：列印時間、頁碼
-            var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+            Place(body, Header(slip, title), 0, 0);
+            Place(body, Info(slip), 1, 0);
+            Place(body, ItemTable(slip, start, count, last ? RowsOnLastPage : RowsPerPage, last), 2, 0);
+            Place(body, last ? Closing(slip) : ContinueNote(), 3, 0);
+            Place(body, Footer(printedAt, page, pages), 4, 0);
+            return root;
+        }
+
+        // 抬頭、大標題，右邊是單號與日期
+        private static FrameworkElement Header(IssueSlip slip, string title)
+        {
+            var panel = new StackPanel();
+            var top = Columns(-1, 250);
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            if (title.Length > 0)
+            {
+                var t = Text(title, 17, FontWeights.SemiBold, Accent);
+                t.Margin = new Thickness(0, 0, 0, 2);
+                left.Children.Add(t);
+            }
+            left.Children.Add(Text("出　貨　單", 32, FontWeights.Bold));
+            Place(top, left, 0, 0);
+
+            var ids = Columns(84, -1);
+            ids.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
+            ids.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
+            Place(ids, Label("單　　號", false, false), 0, 0);
+            Place(ids, Cell(slip.SlipNo, true, false, size: 15, weight: FontWeights.SemiBold), 0, 1);
+            Place(ids, Label("出料日期", false, true), 1, 0);
+            Place(ids, Cell(slip.Date.ToString("yyyy / MM / dd"), true, true, size: 15, weight: FontWeights.SemiBold), 1, 1);
+            var idBox = Box(ids);
+            idBox.VerticalAlignment = VerticalAlignment.Bottom;
+            Place(top, idBox, 0, 1);
+
+            panel.Children.Add(top);
+            panel.Children.Add(new Border { Height = 2.5, Background = Accent, Margin = new Thickness(0, 14, 0, 14) });
+            return panel;
+        }
+
+        // 領料人、用途
+        private static FrameworkElement Info(IssueSlip slip)
+        {
+            var grid = Columns(84, -1, 84, -2);
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 40 });
+            Place(grid, Label("領 料 人", false, true), 0, 0);
+            Place(grid, Cell(slip.Taker, false, true, size: 14, weight: FontWeights.SemiBold, wrap: true), 0, 1);
+            Place(grid, Label("用　　途", false, true), 0, 2);
+            Place(grid, Cell(slip.Purpose, true, true, size: 14, wrap: true), 0, 3);
+            return Box(grid, new Thickness(0, 0, 0, 14));
+        }
+
+        // 品項表格：每頁固定行數、平分剩下的高度，所以會撐滿整張紙；最後一頁在品項後面標「以下空白」
+        private static FrameworkElement ItemTable(IssueSlip slip, int start, int count, int rows, bool last)
+        {
+            var grid = Columns(50, -2, -1.4, 82, 60, -1.2);
+            string[] headers = ["項次", "品　　名", "規　　格", "數　量", "單位", "備　　註"];
+            int cols = headers.Length;
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(36) });
+            for (int r = 0; r < rows; r++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            for (int c = 0; c < cols; c++)
+            {
+                var h = Label(headers[c], c == cols - 1, false);
+                h.BorderBrush = Accent;
+                h.BorderThickness = new Thickness(0, 0, c == cols - 1 ? 0 : Inner, Outer);
+                Place(grid, h, 0, c);
+            }
+
+            for (int r = 0; r < rows; r++)
+            {
+                int row = r + 1;
+                bool lastRow = r == rows - 1;
+                var fill = r % 2 == 1 ? Zebra : null;
+                if (r < count)
+                {
+                    var line = slip.Lines[start + r];
+                    Place(grid, Cell((start + r + 1).ToString(), false, lastRow, fill, brush: Muted, align: TextAlignment.Center), row, 0);
+                    Place(grid, Cell(line.Name, false, lastRow, fill, weight: FontWeights.SemiBold), row, 1);
+                    Place(grid, Cell(line.Spec, false, lastRow, fill, brush: Muted), row, 2);
+                    Place(grid, Cell(QuantityText.Format(line.Quantity), false, lastRow, fill, 14, FontWeights.SemiBold, align: TextAlignment.Right), row, 3);
+                    Place(grid, Cell(line.Unit, false, lastRow, fill, align: TextAlignment.Center), row, 4);
+                    Place(grid, Cell("", true, lastRow, fill), row, 5);
+                }
+                else if (last && r == count && count > 0)
+                {
+                    // 「以下空白」：合併成一格，避免之後被人在空白行補寫
+                    Place(grid, Cell("", false, lastRow, fill), row, 0);
+                    Place(grid, Cell("－　以　下　空　白　－", true, lastRow, fill, 11.5, brush: Muted, align: TextAlignment.Center), row, 1, cols - 1);
+                }
+                else
+                {
+                    for (int c = 0; c < cols; c++) Place(grid, Cell("", c == cols - 1, lastRow, fill), row, c);
+                }
+            }
+            return Box(grid);
+        }
+
+        // 最後一頁：合計、備註、簽名欄
+        private static FrameworkElement Closing(IssueSlip slip)
+        {
+            var panel = new StackPanel();
+
+            var total = Text($"合計　共 {slip.Lines.Count} 項", 13.5, FontWeights.SemiBold, Accent);
+            total.HorizontalAlignment = HorizontalAlignment.Right;
+            total.Margin = new Thickness(0, 8, 4, 0);
+            panel.Children.Add(total);
+
+            var note = Columns(84, -1);
+            note.RowDefinitions.Add(new RowDefinition { Height = new GridLength(54) });
+            Place(note, Label("備　　註", false, true), 0, 0);
+            Place(note, Cell("", true, true), 0, 1);
+            panel.Children.Add(Box(note, new Thickness(0, 8, 0, 12)));
+
+            var signs = Columns(-1, -1, -1);
+            signs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
+            signs.RowDefinitions.Add(new RowDefinition { Height = new GridLength(66) });
+            string[] labels = ["發料人", "領料人簽收", "簽收日期"];
+            for (int c = 0; c < labels.Length; c++)
+            {
+                bool lastCol = c == labels.Length - 1;
+                Place(signs, Label(labels[c], lastCol, false), 0, c);
+                Place(signs, Cell(c == 2 ? "　　　年　　　月　　　日" : "", lastCol, true, brush: Muted, align: TextAlignment.Center), 1, c);
+            }
+            panel.Children.Add(Box(signs));
+            return panel;
+        }
+
+        private static FrameworkElement ContinueNote()
+        {
+            var t = Text("（續下頁）", 12, brush: Muted);
+            t.HorizontalAlignment = HorizontalAlignment.Right;
+            t.Margin = new Thickness(0, 8, 4, 0);
+            return t;
+        }
+
+        private static FrameworkElement Footer(DateTime printedAt, int page, int pages)
+        {
+            var footer = new DockPanel();
             var pageNo = Text($"第 {page + 1} / {pages} 頁", 10, brush: Muted);
             DockPanel.SetDock(pageNo, Dock.Right);
             footer.Children.Add(pageNo);
             footer.Children.Add(Text($"列印時間：{printedAt:yyyy/MM/dd HH:mm}", 10, brush: Muted));
-            DockPanel.SetDock(footer, Dock.Bottom);
-            body.Children.Add(footer);
-
-            var content = new StackPanel();
-            body.Children.Add(content);
-
-            // 抬頭與標題
-            if (title.Trim().Length > 0)
+            return new Border
             {
-                var t = Text(title.Trim(), 15, FontWeights.SemiBold);
-                t.HorizontalAlignment = HorizontalAlignment.Center;
-                t.TextAlignment = TextAlignment.Center;
-                content.Children.Add(t);
-            }
-            var heading = Text("出　貨　單", 26, FontWeights.Bold);
-            heading.HorizontalAlignment = HorizontalAlignment.Center;
-            heading.Margin = new Thickness(0, title.Trim().Length > 0 ? 6 : 0, 0, 22);
-            content.Children.Add(heading);
-
-            // 單號、日期、領料人、用途
-            var info = new Grid { Margin = new Thickness(0, 0, 0, 14) };
-            info.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            info.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            info.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            info.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            AddInfo(info, 0, 0, "單　　號", slip.SlipNo);
-            AddInfo(info, 0, 2, "出料日期", slip.Date.ToString("yyyy/MM/dd"));
-            AddInfo(info, 1, 0, "領 料 人", slip.Taker);
-            AddInfo(info, 1, 2, "用　　途", slip.Purpose);
-            content.Children.Add(info);
-
-            // 品項表格：每頁固定行數，不足的補空白行，印出來像一張表單
-            var table = new Grid();
-            double[] widths = [48, 0, 0, 84, 64]; // 0 = 平分剩下的寬度
-            foreach (var w in widths)
-                table.ColumnDefinitions.Add(new ColumnDefinition { Width = w > 0 ? new GridLength(w) : new GridLength(1, GridUnitType.Star) });
-            string[] headers = ["項次", "品　名", "規　格", "數　量", "單位"];
-            table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(32) });
-            for (int c = 0; c < headers.Length; c++)
-                AddCell(table, 0, c, headers[c], header: true);
-
-            for (int r = 0; r < RowsPerPage; r++)
-            {
-                int index = page * RowsPerPage + r;
-                table.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
-                if (index < slip.Lines.Count)
-                {
-                    var line = slip.Lines[index];
-                    AddCell(table, r + 1, 0, (index + 1).ToString(), align: TextAlignment.Center);
-                    AddCell(table, r + 1, 1, line.Name);
-                    AddCell(table, r + 1, 2, line.Spec);
-                    AddCell(table, r + 1, 3, QuantityText.Format(line.Quantity), align: TextAlignment.Right);
-                    AddCell(table, r + 1, 4, line.Unit, align: TextAlignment.Center);
-                }
-                else
-                {
-                    for (int c = 0; c < headers.Length; c++) AddCell(table, r + 1, c, "");
-                }
-            }
-            content.Children.Add(table);
-
-            // 最後一頁：合計與簽名欄
-            if (page == pages - 1)
-            {
-                var total = Text($"共 {slip.Lines.Count} 項", 12, FontWeights.SemiBold);
-                total.HorizontalAlignment = HorizontalAlignment.Right;
-                total.Margin = new Thickness(0, 8, 2, 0);
-                content.Children.Add(total);
-
-                var signs = new Grid { Margin = new Thickness(0, 44, 0, 0) };
-                signs.ColumnDefinitions.Add(new ColumnDefinition());
-                signs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-                signs.ColumnDefinitions.Add(new ColumnDefinition());
-                AddSign(signs, 0, "發料人");
-                AddSign(signs, 2, "領料人簽收");
-                content.Children.Add(signs);
-            }
-            return root;
-        }
-
-        private static void AddInfo(Grid grid, int row, int col, string label, string value)
-        {
-            while (grid.RowDefinitions.Count <= row) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var l = Text(label + "：", 12, brush: Muted);
-            l.Margin = new Thickness(0, 4, 6, 4);
-            Grid.SetRow(l, row);
-            Grid.SetColumn(l, col);
-            grid.Children.Add(l);
-            var v = Text(value, 13, FontWeights.SemiBold);
-            v.Margin = new Thickness(0, 4, 16, 4);
-            Grid.SetRow(v, row);
-            Grid.SetColumn(v, col + 1);
-            grid.Children.Add(v);
-        }
-
-        private static void AddCell(Grid table, int row, int col, string text, bool header = false, TextAlignment align = TextAlignment.Left)
-        {
-            var cell = new Border
-            {
-                BorderBrush = Line,
-                // 每格畫右邊與下面的線；第一欄多畫左線、第一列多畫上線，相鄰格線就不會重疊變粗
-                BorderThickness = new Thickness(col == 0 ? 1 : 0, row == 0 ? 1 : 0, 1, 1),
-                Background = header ? HeaderFill : Brushes.White,
-                Padding = new Thickness(8, 0, 8, 0),
+                BorderBrush = GridLine, BorderThickness = new Thickness(0, Inner, 0, 0),
+                Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(0, 6, 0, 0), Child = footer,
             };
-            var t = Text(text, header ? 12 : 12.5, header ? FontWeights.SemiBold : FontWeights.Normal);
-            t.TextAlignment = header ? TextAlignment.Center : align;
-            t.TextWrapping = TextWrapping.NoWrap;
-            t.TextTrimming = TextTrimming.CharacterEllipsis;
-            cell.Child = t;
-            Grid.SetRow(cell, row);
-            Grid.SetColumn(cell, col);
-            table.Children.Add(cell);
-        }
-
-        private static void AddSign(Grid grid, int col, string label)
-        {
-            var panel = new DockPanel();
-            var l = Text(label + "：", 12, brush: Muted);
-            l.VerticalAlignment = VerticalAlignment.Bottom;
-            panel.Children.Add(l);
-            panel.Children.Add(new Border { BorderBrush = Line, BorderThickness = new Thickness(0, 0, 0, 1), Height = 28 });
-            Grid.SetColumn(panel, col);
-            grid.Children.Add(panel);
         }
 
         /// <summary>跳出 Windows 列印對話框（可選印表機，或選「Microsoft Print to PDF」存成 PDF），按列印就印。回傳是否有送出列印。</summary>

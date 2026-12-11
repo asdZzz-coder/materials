@@ -203,6 +203,26 @@ namespace materials.Services
                 rows.Select(r => new SlipLine(r.ItemName, r.ItemSpec, r.Quantity, r.Unit)).ToList());
         }
 
+        /// <summary>
+        /// 出貨單分頁：最後一頁要留合計、備註和簽名欄，所以放的行數比較少。
+        /// 回傳每頁的（起始索引, 筆數）；至少一頁，最後一頁至少有一筆（沒有品項時除外）。
+        /// </summary>
+        public static List<(int Start, int Count)> SlipPages(int lineCount, int rowsPerPage, int rowsOnLastPage)
+        {
+            if (rowsOnLastPage < 1 || rowsPerPage < rowsOnLastPage) throw new ArgumentOutOfRangeException(nameof(rowsOnLastPage));
+            var pages = new List<(int, int)>();
+            int start = 0, remaining = Math.Max(0, lineCount);
+            while (remaining > rowsOnLastPage)
+            {
+                int take = Math.Min(rowsPerPage, remaining - 1);
+                pages.Add((start, take));
+                start += take;
+                remaining -= take;
+            }
+            pages.Add((start, remaining));
+            return pages;
+        }
+
         /// <param name="date">借出日期（只取日期）；null 表示今天。</param>
         /// <param name="due">預計歸還日期；null 表示沒填。不能早於借出日期。</param>
         public static (Loan Loan, StockRecord Record) Lend(MaterialItem item, decimal quantity, string borrower, string? purpose, DateTime now,

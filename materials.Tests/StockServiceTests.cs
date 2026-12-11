@@ -158,6 +158,21 @@ namespace materials.Tests
             Assert.Null(StockService.Slip(records, "沒有這張"));
         }
 
+        [Theory]
+        [InlineData(0, "0+0")]
+        [InlineData(5, "0+5")]
+        [InlineData(18, "0+18")]
+        [InlineData(19, "0+18 18+1")]
+        [InlineData(30, "0+24 24+6")]
+        [InlineData(42, "0+24 24+18")]
+        [InlineData(43, "0+24 24+18 42+1")]
+        [InlineData(60, "0+24 24+24 48+12")]
+        public void SlipPages_LeavesRoomForSignaturesOnLastPage(int lines, string expected)
+        {
+            var pages = StockService.SlipPages(lines, 24, 18);
+            Assert.Equal(expected, string.Join(" ", pages.Select(p => $"{p.Start}+{p.Count}")));
+        }
+
         [Fact]
         public void LendThenReturnInParts_ClosesLoan()
         {
