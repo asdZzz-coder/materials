@@ -25,12 +25,12 @@ namespace materials
         public const int MinRowsOnLastPage = 18;
 
         private static readonly FontFamily Font = new("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
-        private static readonly Brush Ink = Frozen(0x1A, 0x1F, 0x29);
-        private static readonly Brush Muted = Frozen(0x5B, 0x64, 0x70);
-        private static readonly Brush Accent = Frozen(0x1F, 0x3A, 0x5F);     // 深藍：標題、外框
-        private static readonly Brush AccentSoft = Frozen(0xE8, 0xEE, 0xF6); // 淡藍：標籤格、表頭
-        private static readonly Brush Zebra = Frozen(0xF6, 0xF8, 0xFB);      // 隔行底色
-        private static readonly Brush GridLine = Frozen(0xA9, 0xB4, 0xC2);
+        // 一律黑白：字全部黑色，底色只用淺灰，印在黑白印表機上也清楚
+        private static readonly Brush Ink = Brushes.Black;                    // 文字、外框、粗線
+        private static readonly Brush LabelFill = Frozen(0xE6, 0xE6, 0xE6);   // 淺灰：標籤格、表頭
+        private static readonly Brush Zebra = Frozen(0xF5, 0xF5, 0xF5);       // 隔行底色
+        private static readonly Brush Band = Frozen(0xD9, 0xD9, 0xD9);        // 頁面最上方的細帶
+        private static readonly Brush GridLine = Frozen(0x8C, 0x8C, 0x8C);    // 內格線
 
         private const double Outer = 1.4; // 外框粗細
         private const double Inner = 0.75; // 內格線粗細
@@ -79,7 +79,7 @@ namespace materials
 
         private static Border Box(UIElement child, Thickness? margin = null) => new()
         {
-            BorderBrush = Accent, BorderThickness = new Thickness(Outer), Child = child, Margin = margin ?? new Thickness(0),
+            BorderBrush = Ink, BorderThickness = new Thickness(Outer), Child = child, Margin = margin ?? new Thickness(0),
         };
 
         /// <summary>表格的一格：只畫右線和下線（最右欄、最下列不畫，交給外框），相鄰格線就不會重疊變粗。</summary>
@@ -104,13 +104,13 @@ namespace materials
         }
 
         private static Border Label(string text, bool lastCol, bool lastRow) =>
-            Cell(text, lastCol, lastRow, AccentSoft, 12.5, FontWeights.SemiBold, Accent, TextAlignment.Center);
+            Cell(text, lastCol, lastRow, LabelFill, 12.5, FontWeights.SemiBold, Ink, TextAlignment.Center);
 
         private static FrameworkElement BuildPage(IssueSlip slip, string title, DateTime printedAt, int page, int pages, int start, int count)
         {
             bool last = page == pages - 1;
             var root = new Grid { Width = PageWidth, Height = PageHeight, Background = Brushes.White };
-            root.Children.Add(new Border { Height = 8, VerticalAlignment = VerticalAlignment.Top, Background = Accent });
+            root.Children.Add(new Border { Height = 8, VerticalAlignment = VerticalAlignment.Top, Background = Band });
 
             var body = new Grid { Margin = new Thickness(46, 40, 46, 28) };
             foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
@@ -134,7 +134,7 @@ namespace materials
             var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
             if (title.Length > 0)
             {
-                var t = Text(title, 17, FontWeights.SemiBold, Accent);
+                var t = Text(title, 17, FontWeights.SemiBold, Ink);
                 t.Margin = new Thickness(0, 0, 0, 2);
                 left.Children.Add(t);
             }
@@ -153,7 +153,7 @@ namespace materials
             Place(top, idBox, 0, 1);
 
             panel.Children.Add(top);
-            panel.Children.Add(new Border { Height = 2.5, Background = Accent, Margin = new Thickness(0, 14, 0, 14) });
+            panel.Children.Add(new Border { Height = 2.5, Background = Ink, Margin = new Thickness(0, 14, 0, 14) });
             return panel;
         }
 
@@ -181,7 +181,7 @@ namespace materials
             for (int c = 0; c < cols; c++)
             {
                 var h = Label(headers[c], c == cols - 1, false);
-                h.BorderBrush = Accent;
+                h.BorderBrush = Ink;
                 h.BorderThickness = new Thickness(0, 0, c == cols - 1 ? 0 : Inner, Outer);
                 Place(grid, h, 0, c);
             }
@@ -194,9 +194,9 @@ namespace materials
                 if (r < count)
                 {
                     var line = slip.Lines[start + r];
-                    Place(grid, Cell((start + r + 1).ToString(), false, lastRow, fill, brush: Muted, align: TextAlignment.Center), row, 0);
+                    Place(grid, Cell((start + r + 1).ToString(), false, lastRow, fill, align: TextAlignment.Center), row, 0);
                     Place(grid, Cell(line.Name, false, lastRow, fill, weight: FontWeights.SemiBold), row, 1);
-                    Place(grid, Cell(line.Spec, false, lastRow, fill, brush: Muted), row, 2);
+                    Place(grid, Cell(line.Spec, false, lastRow, fill), row, 2);
                     Place(grid, Cell(QuantityText.Format(line.Quantity), false, lastRow, fill, 14, FontWeights.SemiBold, align: TextAlignment.Right), row, 3);
                     Place(grid, Cell(line.Unit, false, lastRow, fill, align: TextAlignment.Center), row, 4);
                     Place(grid, Cell("", true, lastRow, fill), row, 5);
@@ -205,7 +205,7 @@ namespace materials
                 {
                     // 「以下空白」：合併成一格，避免之後被人在空白行補寫
                     Place(grid, Cell("", false, lastRow, fill), row, 0);
-                    Place(grid, Cell("－　以　下　空　白　－", true, lastRow, fill, 11.5, brush: Muted, align: TextAlignment.Center), row, 1, cols - 1);
+                    Place(grid, Cell("－　以　下　空　白　－", true, lastRow, fill, 11.5, align: TextAlignment.Center), row, 1, cols - 1);
                 }
                 else
                 {
@@ -220,7 +220,7 @@ namespace materials
         {
             var panel = new StackPanel();
 
-            var total = Text($"合計　共 {slip.Lines.Count} 項", 13.5, FontWeights.SemiBold, Accent);
+            var total = Text($"合計　共 {slip.Lines.Count} 項", 13.5, FontWeights.SemiBold, Ink);
             total.HorizontalAlignment = HorizontalAlignment.Right;
             total.Margin = new Thickness(0, 8, 4, 0);
             panel.Children.Add(total);
@@ -239,7 +239,7 @@ namespace materials
             {
                 bool lastCol = c == labels.Length - 1;
                 Place(signs, Label(labels[c], lastCol, false), 0, c);
-                Place(signs, Cell(c == 2 ? "　　　年　　　月　　　日" : "", lastCol, true, brush: Muted, align: TextAlignment.Center), 1, c);
+                Place(signs, Cell(c == 2 ? "　　　年　　　月　　　日" : "", lastCol, true, align: TextAlignment.Center), 1, c);
             }
             panel.Children.Add(Box(signs));
             return panel;
@@ -247,7 +247,7 @@ namespace materials
 
         private static FrameworkElement ContinueNote()
         {
-            var t = Text("（續下頁）", 12, brush: Muted);
+            var t = Text("（續下頁）", 12);
             t.HorizontalAlignment = HorizontalAlignment.Right;
             t.Margin = new Thickness(0, 8, 4, 0);
             return t;
@@ -256,10 +256,10 @@ namespace materials
         private static FrameworkElement Footer(DateTime printedAt, int page, int pages)
         {
             var footer = new DockPanel();
-            var pageNo = Text($"第 {page + 1} / {pages} 頁", 10, brush: Muted);
+            var pageNo = Text($"第 {page + 1} / {pages} 頁", 10);
             DockPanel.SetDock(pageNo, Dock.Right);
             footer.Children.Add(pageNo);
-            footer.Children.Add(Text($"列印時間：{printedAt:yyyy/MM/dd HH:mm}", 10, brush: Muted));
+            footer.Children.Add(Text($"列印時間：{printedAt:yyyy/MM/dd HH:mm}", 10));
             return new Border
             {
                 BorderBrush = GridLine, BorderThickness = new Thickness(0, Inner, 0, 0),
