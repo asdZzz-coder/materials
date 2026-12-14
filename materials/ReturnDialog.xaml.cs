@@ -53,10 +53,13 @@ namespace materials
 
         private void LoanList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateQuantity();
 
+        /// <summary>歸還數量最多到選到那筆的未還數量；還沒選就先不限制（按確定時會再檢查）。</summary>
+        private decimal Limit => Selected?.Outstanding ?? QuantityText.Max;
+
         private void Step(decimal delta)
         {
             if (QuantityText.TryParse(QtyBox.Text, out var q))
-                QtyBox.Text = QuantityText.Format(QuantityText.Adjust(q, delta));
+                QtyBox.Text = QuantityText.Format(QuantityText.Adjust(q, delta, Limit));
         }
 
         private void QtyPlus_Click(object sender, RoutedEventArgs e) => Step(1);
@@ -67,6 +70,20 @@ namespace materials
         {
             if (ErrorText == null) return;
             ErrorText.Visibility = Visibility.Collapsed;
+            if (sender == QtyBox)
+            {
+                bool parsed = QuantityText.TryParse(QtyBox.Text, out var q);
+                if (parsed && q > Limit && Selected is { } loan)
+                {
+                    // 手動打的數量超過未還數量時，直接改成未還數量
+                    QtyBox.Text = QuantityText.Format(Limit);
+                    QtyBox.CaretIndex = QtyBox.Text.Length;
+                    ErrorText.Text = $"這筆只有 {loan.OutstandingDisplay} 未還，歸還數量最多只能填到 {QuantityText.Format(Limit)}。";
+                    ErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+                if (QtyPlusButton != null) QtyPlusButton.IsEnabled = !(parsed && q >= Limit);
+            }
             UpdatePreview();
         }
 
