@@ -90,10 +90,13 @@ namespace materials
             box.CaretIndex = box.Text.Length;
         }
 
+        /// <summary>借出這類會扣庫存的動作，數量最多到目前庫存；入庫沒有上限。</summary>
+        private decimal Limit => StockService.Adds(_kind) ? QuantityText.Max : _item.Quantity;
+
         private void Step(decimal delta)
         {
             if (QuantityText.TryParse(QtyBox.Text, out var q))
-                QtyBox.Text = QuantityText.Format(QuantityText.Adjust(q, delta));
+                QtyBox.Text = QuantityText.Format(QuantityText.Adjust(q, delta, Limit));
         }
 
         private void QtyPlus_Click(object sender, RoutedEventArgs e) => Step(1);
@@ -103,7 +106,19 @@ namespace materials
         private void Field_TextChanged(object sender, TextChangedEventArgs e)
         {
             ErrorText.Visibility = Visibility.Collapsed;
-            if (sender == QtyBox) UpdatePreview();
+            if (sender != QtyBox || _item is null) return; // InitializeComponent 期間 _item 還沒設定
+            bool parsed = QuantityText.TryParse(QtyBox.Text, out var q);
+            if (parsed && q > Limit)
+            {
+                // 手動打的數量超過庫存時，直接改成庫存上限
+                QtyBox.Text = QuantityText.Format(Limit);
+                QtyBox.CaretIndex = QtyBox.Text.Length;
+                ErrorText.Text = $"目前庫存只有 {_item.QuantityDisplay}，{StockService.KindName(_kind)}數量最多只能填到 {QuantityText.Format(Limit)}。";
+                ErrorText.Visibility = Visibility.Visible;
+                return;
+            }
+            if (QtyPlusButton != null) QtyPlusButton.IsEnabled = !(parsed && q >= Limit);
+            UpdatePreview();
         }
 
         /// <summary>數量下方預告做完之後的庫存，例如「借出後庫存 10 包」。</summary>

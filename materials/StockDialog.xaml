@@ -29,7 +29,7 @@
             <TextBox x:Name="QtyBox" Padding="12,8,76,8" TextChanged="Field_TextChanged"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,0">
                 <Button Content="&#xE738;" Style="{StaticResource FieldIconButton}" ToolTip="減 1" Click="QtyMinus_Click"/>
-                <Button Content="&#xE710;" Style="{StaticResource FieldIconButton}" ToolTip="加 1" Margin="2,0,0,0" Click="QtyPlus_Click"/>
+                <Button x:Name="QtyPlusButton" Content="&#xE710;" Style="{StaticResource FieldIconButton}" ToolTip="加 1" Margin="2,0,0,0" Click="QtyPlus_Click"/>
             </StackPanel>
         </Grid>
         <TextBlock x:Name="PreviewText" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="2,6,0,14"/>
