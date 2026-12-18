@@ -33,6 +33,18 @@ namespace materials.Tests
             Assert.Equal(["箱", "pcs", "個"], UnitService.Clean([" 箱 ", "", "pcs", "PCS", "個", "箱"]));
 
         [Fact]
+        public void AddUsed_AppendsOnlyNewUnits()
+        {
+            var (units, added) = UnitService.AddUsed(["個", "包"], ["包", " 捲 ", "", null, "PCS", "pcs", "這個單位名稱太長了不會加進去"]);
+            Assert.Equal(["個", "包", "捲", "PCS"], units);
+            Assert.Equal(2, added);
+
+            var (same, none) = UnitService.AddUsed(["個"], ["個"]);
+            Assert.Equal(["個"], same);
+            Assert.Equal(0, none);
+        }
+
+        [Fact]
         public void Move_SwapsWithNeighbour_IgnoresOutOfRange()
         {
             var units = new List<string> { "個", "盒", "包" };

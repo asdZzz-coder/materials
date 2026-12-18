@@ -527,7 +527,13 @@ namespace materials
         }
 
         // 另外開的出貨單：存在 slips.json，不碰物料、庫存和出入紀錄
-        private void ManualSlips_Click(object sender, RoutedEventArgs e) => ManualSlipsWindow.Open(this, ShowSlip);
+        private void ManualSlips_Click(object sender, RoutedEventArgs e) => ManualSlipsWindow.Open(this, () => _units, UnitsUsedOnSlip, ShowSlip);
+
+        /// <summary>出貨單存檔時用到的單位，同步到單位清單（清單裡沒有的才加，加了才寫檔）。</summary>
+        private void UnitsUsedOnSlip(IEnumerable<string> units)
+        {
+            if (SyncUnits(units) > 0) SaveData();
+        }
 
         /// <summary>入庫、借出：問數量、日期（與說明 / 借用人 / 預計歸還），改庫存、記一筆紀錄並存檔。</summary>
         private void DoStock(RecordKind kind, MaterialItem? item = null)
@@ -671,6 +677,13 @@ namespace materials
             UnitBox.CaretIndex = UnitBox.Text.Length;
         }
 
+        /// <summary>用到清單裡沒有的單位時，接在清單最後面（物料和出貨單共用這份清單）。回傳加了幾個。</summary>
+        private int SyncUnits(IEnumerable<string?> used)
+        {
+            (_units, var added) = UnitService.AddUsed(_units, used);
+            return added;
+        }
+
         private void ManageUnits_Click(object sender, RoutedEventArgs e)
         {
             UnitPopup.IsOpen = false;
@@ -721,6 +734,7 @@ namespace materials
                     "重複的物料", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
                 if (ok != MessageBoxResult.Yes) return;
             }
+            SyncUnits([item.Unit]);
             _items.Add(item);
             // 存到別的分類時，左側切到那個分類，才看得到剛新增的這筆
             if (!_categoryFilter.Matches(item))
@@ -748,6 +762,7 @@ namespace materials
             selected.Unit = edited.Unit;
             selected.Note = edited.Note;
             selected.UpdatedAt = edited.UpdatedAt;
+            SyncUnits([edited.Unit]);
             PersistAndRefresh();
             if (MaterialList.SelectedItem == selected) ShowUpdated(selected);
             StatusText.Text = $"已儲存「{selected.Name}」";
@@ -797,12 +812,9 @@ namespace materials
             StatusText.Text = $"已刪除全部 {count} 項物料";
         }
 
-        private void PersistAndRefresh()
+        /// <summary>只寫檔，不動畫面。</summary>
+        private void SaveData()
         {
-            var selected = MaterialList.SelectedItem as MaterialItem;
-            // 物料用到、但清單裡沒有的分類（例如匯入的）一併補進清單
-            _categories = CategoryService.Merge(_categories, _items);
-            RelinkStock();
             try
             {
                 DataStore.Save(new MaterialData
@@ -815,6 +827,15 @@ namespace materials
             {
                 MessageBox.Show($"儲存失敗，資料尚未寫入硬碟：{ex.Message}", "儲存", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private void PersistAndRefresh()
+        {
+            var selected = MaterialList.SelectedItem as MaterialItem;
+            // 物料用到、但清單裡沒有的分類（例如匯入的）一併補進清單
+            _categories = CategoryService.Merge(_categories, _items);
+            RelinkStock();
+            SaveData();
             RebuildCategories();
             if (_pendingFormCategory != null)
             {

@@ -38,6 +38,20 @@ namespace materials.Services
             return result;
         }
 
+        /// <summary>
+        /// 同步用過的單位：清單裡還沒有的接在最後面（物料表單、出貨單用到新單位時呼叫）。
+        /// 空白和超過 MaxNameLength 個字的不加。回傳新的清單和加了幾個。
+        /// </summary>
+        public static (List<string> Units, int Added) AddUsed(IEnumerable<string> units, IEnumerable<string?> used)
+        {
+            var result = Clean(units);
+            int before = result.Count;
+            foreach (var name in used.Select(CategoryService.Normalize))
+                if (name.Length > 0 && name.Length <= MaxNameLength && !result.Any(u => CategoryService.SameName(u, name)))
+                    result.Add(name);
+            return (result, result.Count - before);
+        }
+
         /// <summary>把第 index 個單位往前（offset = -1）或往後（+1）移一格；超出範圍則不動。</summary>
         public static bool Move(IList<string> units, int index, int offset)
         {

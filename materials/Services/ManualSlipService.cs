@@ -12,6 +12,9 @@ namespace materials.Services
     public class ManualSlipData
     {
         public List<ManualSlip> Slips { get; set; } = new();
+
+        /// <summary>出貨單用過的單位，最近用的在前；v1.3.0 的存檔沒有這個欄位時為 null，由 Load 從現有的單補上。</summary>
+        public List<string>? Units { get; set; }
     }
 
     /// <summary>
@@ -36,33 +39,78 @@ namespace materials.Services
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
 
-        public static List<ManualSlip> Load() => Load(FilePath);
+        /// <summary>最多記住幾個用過的單位（太久沒用的會被擠掉）。</summary>
+        public const int MaxUnits = 20;
 
-        public static void Save(IEnumerable<ManualSlip> slips) => Save(FilePath, slips);
+        /// <summary>新的一行預設的數量。</summary>
+        public const string DefaultQuantity = "1";
 
-        internal static List<ManualSlip> Load(string path)
+        public static ManualSlipData Load() => Load(FilePath);
+
+        public static void Save(ManualSlipData data) => Save(FilePath, data);
+
+        internal static ManualSlipData Load(string path)
         {
-            if (!File.Exists(path)) return new();
+            if (!File.Exists(path)) return new() { Units = new() };
+            ManualSlipData? data;
             try
             {
-                var data = JsonSerializer.Deserialize<ManualSlipData>(File.ReadAllText(path), Options);
-                return data?.Slips?.Where(s => s != null).ToList() ?? new();
+                data = JsonSerializer.Deserialize<ManualSlipData>(File.ReadAllText(path), Options);
             }
             catch (JsonException)
             {
                 // 檔案損毀：備份後以空清單開始，不覆蓋原檔
                 File.Move(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
-                return new();
+                return new() { Units = new() };
             }
+            data ??= new();
+            data.Slips = data.Slips?.Where(s => s != null).ToList() ?? new();
+            // 舊存檔沒有記單位：從現有的單（新的先）整理出來
+            data.Units = data.Units == null
+                ? CleanUnits(data.Slips.OrderByDescending(s => s.UpdatedAt).SelectMany(s => s.Lines.Select(l => l.Unit)))
+                : CleanUnits(data.Units);
+            return data;
         }
 
-        internal static void Save(string path, IEnumerable<ManualSlip> slips)
+        internal static void Save(string path, ManualSlipData data)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new ManualSlipData { Slips = slips.ToList() }, Options));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(data, Options));
             File.Move(tmp, path, overwrite: true);
         }
+
+        /// <summary>去掉空白、重複（不分大小寫，留前面的），最多 MaxUnits 個。</summary>
+        public static List<string> CleanUnits(IEnumerable<string?>? units)
+        {
+            var result = new List<string>();
+            foreach (var u in units ?? [])
+            {
+                var n = Clean(u);
+                if (n.Length == 0 || n.Length > MaxTextLength || result.Any(x => CategoryService.SameName(x, n))) continue;
+                result.Add(n);
+                if (result.Count == MaxUnits) break;
+            }
+            return result;
+        }
+
+        /// <summary>存一張單時，把它用到的單位移到最前面（照品項順序）。</summary>
+        public static List<string> RememberUnits(IEnumerable<string> used, IEnumerable<ManualSlipLine> lines) =>
+            CleanUnits(lines.Select(l => l.Unit).Concat(used));
+
+        /// <summary>單位選單要列的內容：用過的單位，和還沒用過的預設單位（物料資料裡的，只讀不改）。</summary>
+        public static (List<string> Used, List<string> Presets) UnitChoices(IEnumerable<string> used, IEnumerable<string> presets)
+        {
+            var u = CleanUnits(used);
+            var p = presets.Select(Clean).Where(x => x.Length > 0 && !u.Any(y => CategoryService.SameName(y, x)))
+                           .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return (u, p);
+        }
+
+        /// <summary>整行沒寫東西（數量是空的或還是預設的 1 也算），存的時候略過。</summary>
+        public static bool IsBlank(ManualLineInput r) =>
+            Clean(r.Name).Length + Clean(r.Spec).Length + Clean(r.Unit).Length + Clean(r.Note).Length == 0 &&
+            (Clean(r.QuantityText).Length == 0 || Clean(r.QuantityText) == DefaultQuantity);
 
         /// <summary>下一個單號：M + 日期 + 當天流水號，例如 M20261218-001。</summary>
         public static string NextSlipNo(IEnumerable<ManualSlip> slips, DateTime date)
@@ -85,7 +133,7 @@ namespace materials.Services
             {
                 var r = rows[i];
                 string name = Clean(r.Name), spec = Clean(r.Spec), qty = Clean(r.QuantityText), unit = Clean(r.Unit), note = Clean(r.Note);
-                if (name.Length + spec.Length + qty.Length + unit.Length + note.Length == 0) continue;
+                if (IsBlank(r)) continue;
 
                 var label = name.Length > 0 ? $"第 {i + 1} 行（{name}）" : $"第 {i + 1} 行";
                 if (name.Length == 0) return (lines, $"{label}還沒寫品名。", i);

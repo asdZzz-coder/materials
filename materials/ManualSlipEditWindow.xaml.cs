@@ -19,7 +19,7 @@ namespace materials
 
             public string Name { get; set; } = "";
             public string Spec { get; set; } = "";
-            public string QuantityText { get; set; } = "";
+            public string QuantityText { get; set; } = ManualSlipService.DefaultQuantity;
             public string Unit { get; set; } = "";
             public string Note { get; set; } = "";
 
@@ -39,6 +39,8 @@ namespace materials
         private const int BlankRows = 5;
 
         private readonly IReadOnlyList<ManualSlip> _all;
+        private readonly IReadOnlyList<string> _usedUnits;
+        private readonly IReadOnlyList<string> _presetUnits;
         private readonly ManualSlip? _editing;
         private readonly ObservableCollection<LineRow> _lines = new();
         private string _autoNo = "";
@@ -47,10 +49,13 @@ namespace materials
         private ManualSlip? _result;
         private bool _preview;
 
-        private ManualSlipEditWindow(IReadOnlyList<ManualSlip> all, ManualSlip? editing, ManualSlip? template)
+        private ManualSlipEditWindow(IReadOnlyList<ManualSlip> all, IReadOnlyList<string> usedUnits, IReadOnlyList<string> presetUnits,
+            ManualSlip? editing, ManualSlip? template)
         {
             InitializeComponent();
             _all = all;
+            _usedUnits = usedUnits;
+            _presetUnits = presetUnits;
             _editing = editing;
             LineList.ItemsSource = _lines;
             _lines.CollectionChanged += (_, _) => Renumber();
@@ -89,10 +94,14 @@ namespace materials
             _dirty = editing == null && template != null;
         }
 
-        /// <summary>新增一張（template 不是 null 時：內容先照著它填，例如「複製」）。回傳存好的單和要不要接著預覽；取消時回傳 null。</summary>
-        public static (ManualSlip Slip, bool Preview)? Ask(Window owner, IReadOnlyList<ManualSlip> all, ManualSlip? editing, ManualSlip? template = null)
+        /// <summary>
+        /// 新增一張（template 不是 null 時：內容先照著它填，例如「複製」）。回傳存好的單和要不要接著預覽；取消時回傳 null。
+        /// usedUnits / presetUnits：單位選單裡的「用過的單位」和「預設單位」。
+        /// </summary>
+        public static (ManualSlip Slip, bool Preview)? Ask(Window owner, IReadOnlyList<ManualSlip> all,
+            IReadOnlyList<string> usedUnits, IReadOnlyList<string> presetUnits, ManualSlip? editing, ManualSlip? template = null)
         {
-            var w = new ManualSlipEditWindow(all, editing, template) { Owner = owner };
+            var w = new ManualSlipEditWindow(all, usedUnits, presetUnits, editing, template) { Owner = owner };
             return w.ShowDialog() == true && w._result != null ? (w._result, w._preview) : null;
         }
 
@@ -133,9 +142,43 @@ namespace materials
         private void UpdateCount()
         {
             if (LineCountText == null) return;
-            int filled = _lines.Count(l => l.ToInput() is var r &&
-                (r.Name + r.Spec + r.QuantityText + r.Unit + r.Note).Trim().Length > 0);
+            int filled = _lines.Count(l => !ManualSlipService.IsBlank(l.ToInput()));
             LineCountText.Text = filled == 0 ? "" : $"已填 {filled} 項";
+        }
+
+        // ---------- 單位選單 ----------
+
+        public const double UnitPopupWidth = 280;
+
+        private TextBox? _unitTarget;
+        private DateTime _unitPopupClosedAt;
+
+        private void UnitPick_Click(object sender, RoutedEventArgs e)
+        {
+            // 選單開著時按箭頭：點擊會先把選單關掉，這裡就不要再打開
+            if ((DateTime.Now - _unitPopupClosedAt).TotalMilliseconds < 250) return;
+            if ((sender as FrameworkElement)?.Parent is not Panel cell || cell.Children.OfType<TextBox>().FirstOrDefault() is not { } box) return;
+            _unitTarget = box;
+            var current = box.Text.Trim();
+            Chips.Fill(UsedUnitChips, _usedUnits, PickUnit, highlighted: current, small: true);
+            Chips.Fill(PresetUnitChips, _presetUnits, PickUnit, highlighted: current, small: true);
+            UsedUnitsLabel.Visibility = UsedUnitChips.Visibility;
+            PresetUnitsLabel.Visibility = PresetUnitChips.Visibility;
+            NoUnitsText.Visibility = _usedUnits.Count + _presetUnits.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            UnitPopup.PlacementTarget = cell;
+            UnitPopup.HorizontalOffset = cell.ActualWidth - UnitPopupWidth; // 選單右緣對齊單位欄
+            UnitPopup.IsOpen = true;
+        }
+
+        private void UnitPopup_Closed(object? sender, EventArgs e) => _unitPopupClosedAt = DateTime.Now;
+
+        private void PickUnit(string unit)
+        {
+            UnitPopup.IsOpen = false;
+            if (_unitTarget == null) return;
+            _unitTarget.Text = unit;
+            _unitTarget.Focus();
+            _unitTarget.CaretIndex = _unitTarget.Text.Length;
         }
 
         // ---------- 品項 ----------

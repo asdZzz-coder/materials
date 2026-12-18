@@ -127,15 +127,17 @@ namespace materials.Tests
         public void SaveAndLoad_RoundTripsInItsOwnFile()
         {
             var path = Path.Combine(_root, ManualSlipService.FileName);
-            Assert.Empty(ManualSlipService.Load(path));
+            Assert.Empty(ManualSlipService.Load(path).Slips);
 
             var s = Slip("M20261218-001", new DateTime(2026, 12, 18), ("延長線", 2), ("束帶", 0.5m));
             s.Note = "急件";
-            ManualSlipService.Save(path, [s]);
+            ManualSlipService.Save(path, new ManualSlipData { Slips = [s], Units = ["個"] });
             Assert.Contains("延長線", File.ReadAllText(path)); // 中文直接存，記事本也看得懂
             Assert.DoesNotContain("ItemsSummary", File.ReadAllText(path)); // 顯示用的欄位不存
 
-            var loaded = Assert.Single(ManualSlipService.Load(path));
+            var data = ManualSlipService.Load(path);
+            Assert.Equal(["個"], data.Units);
+            var loaded = Assert.Single(data.Slips);
             Assert.Equal(s.Id, loaded.Id);
             Assert.Equal(s.SlipNo, loaded.SlipNo);
             Assert.Equal("急件", loaded.Note);
@@ -144,11 +146,72 @@ namespace materials.Tests
         }
 
         [Fact]
+        public void ParseLines_DefaultQuantityAloneCountsAsBlank()
+        {
+            // 新的一行預設數量 1：只有這個 1 的行當作空白，不會擋住存檔
+            var (lines, error, _) = ManualSlipService.ParseLines(
+            [
+                new("延長線", "", "1", "條", ""),
+                new("", "", ManualSlipService.DefaultQuantity, "", ""),
+                new("", "", " 1 ", "", ""),
+            ]);
+            Assert.Null(error);
+            Assert.Equal(1, Assert.Single(lines).Quantity);
+
+            // 數量改過（不是 1）但沒寫品名：還是要提醒
+            Assert.Contains("品名", ManualSlipService.ParseLines([new("", "", "5", "", "")]).Error);
+            Assert.True(ManualSlipService.IsBlank(new("", " ", "1", "", "")));
+            Assert.False(ManualSlipService.IsBlank(new("", "", "1", "包", "")));
+        }
+
+        [Fact]
+        public void RememberUnits_PutsLatestFirstWithoutDuplicates()
+        {
+            var lines = new List<ManualSlipLine>
+            {
+                new() { Name = "A", Quantity = 1, Unit = "包" },
+                new() { Name = "B", Quantity = 1, Unit = " " },
+                new() { Name = "C", Quantity = 1, Unit = "PCS" },
+            };
+            Assert.Equal(["包", "PCS", "個", "條"], ManualSlipService.RememberUnits(["個", "pcs", "條", "包"], lines));
+
+            var many = Enumerable.Range(1, 30).Select(i => $"單位{i}").ToList();
+            var kept = ManualSlipService.RememberUnits(many, lines);
+            Assert.Equal(ManualSlipService.MaxUnits, kept.Count);
+            Assert.Equal("包", kept[0]);
+        }
+
+        [Fact]
+        public void UnitChoices_ListsUnusedPresetsSeparately()
+        {
+            var (used, presets) = ManualSlipService.UnitChoices(["包", "個"], ["個", "支", " ", "包", "台", "支"]);
+            Assert.Equal(["包", "個"], used);
+            Assert.Equal(["支", "台"], presets);
+        }
+
+        [Fact]
+        public void Load_OldFileWithoutUnitsTakesThemFromSlips()
+        {
+            var path = Path.Combine(_root, ManualSlipService.FileName);
+            var older = Slip("M20261217-001", new DateTime(2026, 12, 17), ("A", 1));
+            older.UpdatedAt = new DateTime(2026, 12, 17);
+            var newer = Slip("M20261218-001", new DateTime(2026, 12, 18), ("B", 1));
+            newer.Lines[0].Unit = "箱";
+            newer.UpdatedAt = new DateTime(2026, 12, 18);
+            // v1.3.0 的存檔只有 Slips
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new { Slips = new[] { older, newer } }));
+
+            var data = ManualSlipService.Load(path);
+            Assert.Equal(2, data.Slips.Count);
+            Assert.Equal(["箱", "個"], data.Units);
+        }
+
+        [Fact]
         public void Load_CorruptFileIsBackedUp()
         {
             var path = Path.Combine(_root, ManualSlipService.FileName);
             File.WriteAllText(path, "{ 壞掉的");
-            Assert.Empty(ManualSlipService.Load(path));
+            Assert.Empty(ManualSlipService.Load(path).Slips);
             Assert.False(File.Exists(path));
             Assert.Single(Directory.GetFiles(_root, ManualSlipService.FileName + ".corrupt-*"));
         }

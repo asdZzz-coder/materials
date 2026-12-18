@@ -14,31 +14,40 @@ namespace materials
     /// </summary>
     public partial class ManualSlipsWindow : Window
     {
-        private readonly List<ManualSlip> _slips;
+        private readonly ManualSlipData _data;
+        private readonly Func<IReadOnlyList<string>> _sharedUnits;
+        private readonly Action<IEnumerable<string>> _unitsUsed;
+        private List<ManualSlip> _slips => _data.Slips;
         private readonly Action<Window, IssueSlip> _preview;
 
-        private ManualSlipsWindow(List<ManualSlip> slips, Action<Window, IssueSlip> preview)
+        private ManualSlipsWindow(ManualSlipData data, Func<IReadOnlyList<string>> sharedUnits, Action<IEnumerable<string>> unitsUsed,
+            Action<Window, IssueSlip> preview)
         {
             InitializeComponent();
-            _slips = slips;
+            _data = data;
+            _sharedUnits = sharedUnits;
+            _unitsUsed = unitsUsed;
             _preview = preview;
             Refresh();
         }
 
         /// <param name="preview">開啟出貨單預覽（可列印；抬頭和出料的出貨單共用）。</param>
-        public static void Open(Window owner, Action<Window, IssueSlip> preview)
+        /// <param name="sharedUnits">物料和出貨單共用的單位清單（主畫面的預設單位）。</param>
+        /// <param name="unitsUsed">出貨單存檔時用到的單位，交給主畫面同步到共用清單。</param>
+        public static void Open(Window owner, Func<IReadOnlyList<string>> sharedUnits, Action<IEnumerable<string>> unitsUsed,
+            Action<Window, IssueSlip> preview)
         {
-            List<ManualSlip> slips;
+            ManualSlipData data;
             try
             {
-                slips = ManualSlipService.Load();
+                data = ManualSlipService.Load();
             }
             catch (Exception ex)
             {
                 MessageBox.Show(owner, $"讀取出貨單失敗：{ex.Message}", "出貨單", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
-            new ManualSlipsWindow(slips, preview) { Owner = owner }.ShowDialog();
+            new ManualSlipsWindow(data, sharedUnits, unitsUsed, preview) { Owner = owner }.ShowDialog();
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -67,7 +76,7 @@ namespace materials
         {
             try
             {
-                ManualSlipService.Save(_slips);
+                ManualSlipService.Save(_data);
                 return true;
             }
             catch (Exception ex)
@@ -87,9 +96,12 @@ namespace materials
         /// <summary>開編輯視窗；存好後寫檔，需要的話接著開預覽。</summary>
         private void EditSlip(ManualSlip? editing, ManualSlip? template = null)
         {
-            if (ManualSlipEditWindow.Ask(this, _slips, editing, template) is not { } result) return;
+            var (used, presets) = ManualSlipService.UnitChoices(_data.Units ?? [], _sharedUnits());
+            if (ManualSlipEditWindow.Ask(this, _slips, used, presets, editing, template) is not { } result) return;
             if (!_slips.Contains(result.Slip)) _slips.Add(result.Slip);
+            _data.Units = ManualSlipService.RememberUnits(_data.Units ?? [], result.Slip.Lines);
             Persist();
+            _unitsUsed(result.Slip.Lines.Select(l => l.Unit));
             if (SearchBox.Text.Length > 0 && !ManualSlipService.Search([result.Slip], SearchBox.Text).Any())
                 SearchBox.Clear(); // 存好的這張不在目前的搜尋結果裡：清掉搜尋，讓人看得到它
             Refresh(result.Slip);

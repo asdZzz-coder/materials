@@ -72,7 +72,7 @@
                         <ColumnDefinition Width="2*"/>
                         <ColumnDefinition Width="1.4*"/>
                         <ColumnDefinition Width="90"/>
-                        <ColumnDefinition Width="70"/>
+                        <ColumnDefinition Width="100"/>
                         <ColumnDefinition Width="1.4*"/>
                         <ColumnDefinition Width="36"/>
                     </Grid.ColumnDefinitions>
@@ -93,7 +93,7 @@
                                         <ColumnDefinition Width="2*"/>
                                         <ColumnDefinition Width="1.4*"/>
                                         <ColumnDefinition Width="90"/>
-                                        <ColumnDefinition Width="70"/>
+                                        <ColumnDefinition Width="100"/>
                                         <ColumnDefinition Width="1.4*"/>
                                         <ColumnDefinition Width="36"/>
                                     </Grid.ColumnDefinitions>
@@ -105,8 +105,14 @@
                                              Text="{Binding Spec, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
                                     <TextBox Grid.Column="3" Style="{StaticResource LineBox}" Margin="4,0,0,0" TextAlignment="Right"
                                              Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
-                                    <TextBox Grid.Column="4" Style="{StaticResource LineBox}" Margin="4,0,0,0"
-                                             Text="{Binding Unit, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
+                                    <!-- 單位：可直接輸入，或按右側箭頭從用過的單位挑 -->
+                                    <Grid Grid.Column="4" Margin="4,0,0,0">
+                                        <TextBox Style="{StaticResource LineBox}" Padding="8,5,26,5"
+                                                 Text="{Binding Unit, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"
+                                                 ToolTip="可直接輸入，或按右側箭頭選用過的單位"/>
+                                        <Button Content="&#xE70D;" Style="{StaticResource FieldIconButton}" Width="24" Height="24" FontSize="10"
+                                                HorizontalAlignment="Right" Margin="0,0,2,0" ToolTip="選用過的單位" Click="UnitPick_Click"/>
+                                    </Grid>
                                     <TextBox Grid.Column="5" Style="{StaticResource LineBox}" Margin="4,0,0,0"
                                              Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"
                                              PreviewKeyDown="LastBox_PreviewKeyDown"/>
@@ -152,5 +158,25 @@
                 </StackPanel>
             </Button>
         </StackPanel>
+
+        <!-- 單位選單：所有行共用一個，按哪一行的箭頭就開在那一行的單位欄下面 -->
+        <Popup x:Name="UnitPopup" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+               Closed="UnitPopup_Closed">
+            <Border Width="{x:Static local:ManualSlipEditWindow.UnitPopupWidth}" Margin="0,4,8,10" Padding="10,10,10,4" CornerRadius="10"
+                    Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.12"/>
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock x:Name="UsedUnitsLabel" Text="用過的單位" Style="{StaticResource FieldLabel}"/>
+                    <WrapPanel x:Name="UsedUnitChips"/>
+                    <TextBlock x:Name="PresetUnitsLabel" Text="預設單位" Style="{StaticResource FieldLabel}"/>
+                    <WrapPanel x:Name="PresetUnitChips"/>
+                    <TextBlock x:Name="NoUnitsText" FontSize="12" Margin="2,0,0,8" TextWrapping="Wrap"
+                               Foreground="{DynamicResource MutedBrush}" Visibility="Collapsed"
+                               Text="還沒有用過的單位，直接在欄位裡打字，存檔後就會記下來。"/>
+                </StackPanel>
+            </Border>
+        </Popup>
     </StackPanel>
 </Window>
