@@ -31,6 +31,8 @@
     <Compile Include="..\materials\Models\StockRecord.cs" Link="Source\StockRecord.cs" />
     <Compile Include="..\materials\Services\StockService.cs" Link="Source\StockService.cs" />
     <Compile Include="..\materials\Services\DateText.cs" Link="Source\DateText.cs" />
+    <Compile Include="..\materials\Models\ManualSlip.cs" Link="Source\ManualSlip.cs" />
+    <Compile Include="..\materials\Services\ManualSlipService.cs" Link="Source\ManualSlipService.cs" />
   </ItemGroup>
 
   <ItemGroup>

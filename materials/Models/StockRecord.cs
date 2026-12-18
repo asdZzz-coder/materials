@@ -153,11 +153,11 @@ namespace materials.Models
         public override string ToString() => $"{ItemDisplay} {Borrower}";
     }
 
-    /// <summary>出貨單上的一行。</summary>
-    public record SlipLine(string Name, string Spec, decimal Quantity, string Unit);
+    /// <summary>出貨單上的一行（備註只有另外開的出貨單會填）。</summary>
+    public record SlipLine(string Name, string Spec, decimal Quantity, string Unit, string Note = "");
 
-    /// <summary>一張出貨單（一次出料）：單號、日期、領料人、用途與品項。</summary>
-    public record IssueSlip(string SlipNo, DateTime Date, string Taker, string Purpose, IReadOnlyList<SlipLine> Lines);
+    /// <summary>一張出貨單（一次出料，或另外開的出貨單）：單號、日期、領料人、用途、品項與整張單的備註。</summary>
+    public record IssueSlip(string SlipNo, DateTime Date, string Taker, string Purpose, IReadOnlyList<SlipLine> Lines, string Note = "");
 
     /// <summary>
     /// 出入紀錄畫面的一張單據：同一個出貨單號的出料合成一張，其他動作（入庫、借出、歸還、舊版沒有單號的出料）一筆一張。

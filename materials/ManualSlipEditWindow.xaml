@@ -1,0 +1,156 @@
+<Window x:Class="materials.ManualSlipEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:materials"
+        Title="新增出貨單" Width="900" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="Assets/app.ico"
+        Background="{DynamicResource CardBrush}"
+        FontFamily="{StaticResource UiFont}"
+        Foreground="{DynamicResource TextBrush}"
+        UseLayoutRounding="True">
+    <!-- 另外開的出貨單：品項全部自己打，不扣庫存、不記到出入紀錄 -->
+    <Window.Resources>
+        <Style x:Key="LineBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="MaxLength" Value="100"/>
+        </Style>
+        <Style x:Key="HeadText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="22,18,22,20">
+        <Border Background="{DynamicResource InputBgBrush}" CornerRadius="10" Padding="12,8" Margin="0,0,0,14">
+            <DockPanel>
+                <TextBlock Text="&#xE946;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0"/>
+                <TextBlock FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
+                           Text="這張出貨單的品項自己填，不會扣庫存，也不會記到出入紀錄；另外存放，跟物料資料分開。"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="210"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="160"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="1.4*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="日期 *" Style="{StaticResource FieldLabel}"/>
+                <local:DateField x:Name="DateBox"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Text="出貨單號 *" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="SlipNoBox" MaxLength="30" TextChanged="Field_TextChanged"
+                         ToolTip="預設自動編號（M + 日期 + 流水號），也可以自己改"/>
+            </StackPanel>
+            <StackPanel Grid.Column="4">
+                <TextBlock Text="領料人" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="TakerBox" MaxLength="100" TextChanged="Field_TextChanged"/>
+            </StackPanel>
+            <StackPanel Grid.Column="6">
+                <TextBlock Text="用途" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="PurposeBox" MaxLength="100" TextChanged="Field_TextChanged"/>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Text="品項 *（整行空白的不會印出來）" Style="{StaticResource FieldLabel}"/>
+        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
+            <StackPanel>
+                <!-- 欄位標題：寬度和下面每一行一樣 -->
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="30"/>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="1.4*"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="70"/>
+                        <ColumnDefinition Width="1.4*"/>
+                        <ColumnDefinition Width="36"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="項次" Style="{StaticResource HeadText}" Margin="0"/>
+                    <TextBlock Grid.Column="1" Text="品名 *" Style="{StaticResource HeadText}"/>
+                    <TextBlock Grid.Column="2" Text="規格" Style="{StaticResource HeadText}"/>
+                    <TextBlock Grid.Column="3" Text="數量 *" Style="{StaticResource HeadText}"/>
+                    <TextBlock Grid.Column="4" Text="單位" Style="{StaticResource HeadText}"/>
+                    <TextBlock Grid.Column="5" Text="備註" Style="{StaticResource HeadText}"/>
+                </Grid>
+                <ScrollViewer x:Name="LineScroller" MaxHeight="330" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="LineList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30"/>
+                                        <ColumnDefinition Width="2*"/>
+                                        <ColumnDefinition Width="1.4*"/>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="70"/>
+                                        <ColumnDefinition Width="1.4*"/>
+                                        <ColumnDefinition Width="36"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Number}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                               VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" Style="{StaticResource LineBox}" Margin="4,0,0,0"
+                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
+                                    <TextBox Grid.Column="2" Style="{StaticResource LineBox}" Margin="4,0,0,0"
+                                             Text="{Binding Spec, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
+                                    <TextBox Grid.Column="3" Style="{StaticResource LineBox}" Margin="4,0,0,0" TextAlignment="Right"
+                                             Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
+                                    <TextBox Grid.Column="4" Style="{StaticResource LineBox}" Margin="4,0,0,0"
+                                             Text="{Binding Unit, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"/>
+                                    <TextBox Grid.Column="5" Style="{StaticResource LineBox}" Margin="4,0,0,0"
+                                             Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" TextChanged="Field_TextChanged"
+                                             PreviewKeyDown="LastBox_PreviewKeyDown"/>
+                                    <Button Grid.Column="6" Content="&#xE711;" Style="{StaticResource IconButton}" FontSize="11"
+                                            HorizontalAlignment="Right" ToolTip="移除這一行" Click="RemoveLine_Click"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <DockPanel Margin="0,8,0,0">
+                    <Button x:Name="AddLineButton" Padding="12,6" FontSize="12" Click="AddLine_Click"
+                            ToolTip="在最後加一行（在最後一行的備註按 Enter 也會加一行）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,6,0"/>
+                            <TextBlock Text="加一行"/>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="LineCountText" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                               VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+        <Border Height="14"/>
+
+        <TextBlock Text="備註（印在簽名欄上方的備註格）" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="NoteBox" MaxLength="100" TextChanged="Field_TextChanged"/>
+
+        <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="12" Margin="2,10,0,0"
+                   TextWrapping="Wrap" Visibility="Collapsed"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button IsCancel="True" MinWidth="88" Margin="0,0,8,0" Content="取消"/>
+            <Button MinWidth="88" Margin="0,0,8,0" Click="Save_Click">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE74E;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,8,0"/>
+                    <TextBlock Text="儲存"/>
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource PrimaryButton}" MinWidth="120" Click="SavePreview_Click">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,8,0"/>
+                    <TextBlock Text="儲存並預覽列印"/>
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</Window>

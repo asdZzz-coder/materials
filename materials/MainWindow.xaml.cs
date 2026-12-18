@@ -514,12 +514,20 @@ namespace materials
         private void OpenSlip(string slipNo)
         {
             if (StockService.Slip(_records, slipNo) is not { } slip) return;
-            var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+            ShowSlip(OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this, slip);
+        }
+
+        /// <summary>開出貨單預覽（可列印）；抬頭有改就記住。</summary>
+        private void ShowSlip(Window owner, IssueSlip slip)
+        {
             var title = SlipWindow.Open(owner, slip, _slipTitle);
             if (title == _slipTitle) return;
             _slipTitle = title;
             PersistAndRefresh();
         }
+
+        // 另外開的出貨單：存在 slips.json，不碰物料、庫存和出入紀錄
+        private void ManualSlips_Click(object sender, RoutedEventArgs e) => ManualSlipsWindow.Open(this, ShowSlip);
 
         /// <summary>入庫、借出：問數量、日期（與說明 / 借用人 / 預計歸還），改庫存、記一筆紀錄並存檔。</summary>
         private void DoStock(RecordKind kind, MaterialItem? item = null)

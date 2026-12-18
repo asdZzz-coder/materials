@@ -199,7 +199,7 @@ namespace materials
                     Place(grid, Cell(line.Spec, false, lastRow, fill), row, 2);
                     Place(grid, Cell(QuantityText.Format(line.Quantity), false, lastRow, fill, 14, FontWeights.SemiBold, align: TextAlignment.Right), row, 3);
                     Place(grid, Cell(line.Unit, false, lastRow, fill, align: TextAlignment.Center), row, 4);
-                    Place(grid, Cell("", true, lastRow, fill), row, 5);
+                    Place(grid, Cell(line.Note, true, lastRow, fill, 12), row, 5);
                 }
                 else if (last && r == count && count > 0)
                 {
@@ -228,7 +228,7 @@ namespace materials
             var note = Columns(84, -1);
             note.RowDefinitions.Add(new RowDefinition { Height = new GridLength(54) });
             Place(note, Label("備　　註", false, true), 0, 0);
-            Place(note, Cell("", true, true), 0, 1);
+            Place(note, Cell(slip.Note, true, true, size: 13, wrap: true), 0, 1);
             panel.Children.Add(Box(note, new Thickness(0, 8, 0, 12)));
 
             var signs = Columns(-1, -1, -1);

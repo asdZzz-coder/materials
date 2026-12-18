@@ -113,6 +113,12 @@
                             <TextBlock Text="出入紀錄"/>
                         </StackPanel>
                     </Button>
+                    <Button Style="{StaticResource GhostButton}" ToolTip="另外開出貨單：品項自己填，不扣庫存、不記到出入紀錄，跟物料資料分開存放" Click="ManualSlips_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" Margin="0,0,8,0"/>
+                            <TextBlock Text="出貨單"/>
+                        </StackPanel>
+                    </Button>
                     <Border Width="1" Margin="4,8" Background="{DynamicResource LineBrush}"/>
                     <Button Style="{StaticResource GhostButton}" Click="Export_Click">
                         <StackPanel Orientation="Horizontal">
