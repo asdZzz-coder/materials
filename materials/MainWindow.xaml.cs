@@ -510,11 +510,53 @@ namespace materials
             if (input.OpenSlip) OpenSlip(slipNo);
         }
 
+        // 從「出入紀錄」視窗打開的對話框要蓋在那個視窗上面
+        private Window DialogOwner => OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
+
+        /// <summary>修改出料的出貨單，並依差額調整庫存；有修改時回傳 true。</summary>
+        private bool EditSlip(string slipNo)
+        {
+            var items = _items.ToList();
+            if (IssueWindow.Edit(DialogOwner, items, _categories, _records, slipNo) is not { } input) return false;
+            StockService.EditSlip(_records, items, slipNo, input.Lines, input.Taker, input.Purpose, input.Date, DateTime.Now);
+            AfterStockChange(MaterialList.SelectedItem as MaterialItem);
+            StatusText.Text = $"已修改出貨單 {slipNo}，庫存已調整";
+            if (input.OpenSlip) OpenSlip(slipNo);
+            return true;
+        }
+
+        /// <summary>刪除出料的出貨單，把每一項的數量加回庫存；有刪除時回傳 true。</summary>
+        private bool DeleteSlip(string slipNo)
+        {
+            const string title = "刪除出貨單";
+            var lines = StockService.SlipLines(_records, _items, slipNo);
+            if (StockService.CheckDeleteSlip(_records, _items, slipNo) is var error and not StockError.None)
+            {
+                MessageBox.Show(DialogOwner, error == StockError.TooMuchStock
+                    ? $"加回庫存後會超過數量上限 {QuantityText.Format(QuantityText.Max)}，不能刪除。" : $"找不到出貨單 {slipNo}。", title);
+                return false;
+            }
+            const int shown = 12; // 品項很多時只列前幾項，訊息框才不會超出螢幕
+            var changes = lines.Take(shown).Select(l => _items.Contains(l.Item)
+                ? $"・{StockService.ItemDisplay(l.Item.Name, l.Item.Spec)}　+{QuantityText.Format(l.Quantity)}（庫存 {QuantityText.Format(l.Item.Quantity)} → {QuantityText.Format(l.Item.Quantity + l.Quantity)}）"
+                : $"・{StockService.ItemDisplay(l.Item.Name, l.Item.Spec)}　物料已從清單刪除，不加回");
+            var answer = MessageBox.Show(DialogOwner,
+                $"確定要刪除出貨單 {slipNo} 嗎？下列數量會加回庫存：\n\n{string.Join("\n", changes)}" +
+                (lines.Count > shown ? $"\n…等共 {lines.Count} 項" : "") + "\n\n刪除後無法復原。",
+                title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return false;
+
+            StockService.DeleteSlip(_records, _items, slipNo, DateTime.Now);
+            AfterStockChange(MaterialList.SelectedItem as MaterialItem);
+            StatusText.Text = $"已刪除出貨單 {slipNo}，數量已加回庫存";
+            return true;
+        }
+
         /// <summary>開啟出貨單預覽（可列印）；關閉時記住改過的抬頭。</summary>
         private void OpenSlip(string slipNo)
         {
             if (StockService.Slip(_records, slipNo) is not { } slip) return;
-            ShowSlip(OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this, slip);
+            ShowSlip(DialogOwner, slip);
         }
 
         /// <summary>開出貨單預覽（可列印）；抬頭有改就記住。</summary>
@@ -588,9 +630,7 @@ namespace materials
                 MessageBox.Show(item == null ? "目前沒有借出未還的物料。" : $"「{item.Name}」目前沒有借出未還。", title);
                 return false;
             }
-            // 從「出入紀錄」視窗按歸還時，對話框要蓋在那個視窗上面
-            var owner = OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
-            var input = ReturnDialog.Ask(owner, open, preselect);
+            var input = ReturnDialog.Ask(DialogOwner, open, preselect);
             if (input == null) return false;
 
             var target = StockService.FindItem(_items, input.Loan);
@@ -636,7 +676,7 @@ namespace materials
         }
 
         private void OpenRecords(MaterialItem? item, bool loansTab) =>
-            RecordsWindow.Open(this, _records, _loans, item, loansTab, loan => ReturnLoan(null, loan), OpenSlip);
+            RecordsWindow.Open(this, _records, _loans, item, loansTab, loan => ReturnLoan(null, loan), OpenSlip, EditSlip, DeleteSlip);
 
         private void Records_Click(object sender, RoutedEventArgs e) =>
             OpenRecords(null, loansTab: _loans.Any(l => l.IsOpen));

@@ -191,7 +191,7 @@
                                         <TextBlock Text="{Binding SubDisplay}" FontSize="11" Foreground="{DynamicResource SubtleBrush}"
                                                    HorizontalAlignment="Right" Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <!-- 出貨單：展開明細、開啟出貨單（可以列印） -->
+                                    <!-- 出貨單：展開明細、修改、開啟出貨單（可以列印）、刪除；修改和刪除會調整庫存 -->
                                     <StackPanel x:Name="SlipButtons" Grid.Column="3" Orientation="Horizontal" Margin="12,0,0,0"
                                                 VerticalAlignment="Center" Visibility="Collapsed">
                                         <Button x:Name="ExpandButton" Padding="10,6" FontSize="12" Margin="0,0,6,0" ToolTip="展開 / 收起這張單的品項"
@@ -201,12 +201,20 @@
                                                 <TextBlock x:Name="ExpandText" Text="明細"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button Padding="10,6" FontSize="12" ToolTip="開啟這張出貨單（可以列印）" Click="PrintSlip_Click">
+                                        <Button Padding="10,6" FontSize="12" Margin="0,0,6,0" ToolTip="修改這張出貨單（庫存會跟著調整）" Click="EditSlip_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
+                                                <TextBlock Text="編輯"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Padding="10,6" FontSize="12" Margin="0,0,4,0" ToolTip="開啟這張出貨單（可以列印）" Click="PrintSlip_Click">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
                                                 <TextBlock Text="出貨單"/>
                                             </StackPanel>
                                         </Button>
+                                        <Button Content="&#xE74D;" Style="{StaticResource IconButton}" FontSize="12"
+                                                ToolTip="刪除這張出貨單（數量加回庫存）" Click="DeleteSlip_Click"/>
                                     </StackPanel>
                                 </Grid>
 

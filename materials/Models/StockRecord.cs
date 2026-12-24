@@ -17,7 +17,7 @@ namespace materials.Models
     }
 
     /// <summary>
-    /// 一筆出入庫紀錄（只增不改）。物料之後改名或被刪掉，紀錄仍保留當時的名稱看得懂。
+    /// 一筆出入庫紀錄。只有出貨單可以事後修改或刪除（StockService.EditSlip / DeleteSlip，庫存會跟著調整），其他只增不改。物料之後改名或被刪掉，紀錄仍保留當時的名稱看得懂。
     /// </summary>
     public class StockRecord : IItemRef
     {
@@ -81,7 +81,7 @@ namespace materials.Models
         public string TimeDisplay => Time.ToString("yyyy/MM/dd HH:mm");
 
         [JsonIgnore]
-        public string BalanceDisplay => "剩 " + (QuantityText.Format(Balance) + " " + Unit.Trim()).Trim();
+        public string BalanceDisplay => "剩 " + (QuantityText.Format(Math.Max(0, Balance)) + " " + Unit.Trim()).Trim();
     }
 
     /// <summary>借出單：借出時建立，歸還到數量全部還清為止（可以分次還）。</summary>

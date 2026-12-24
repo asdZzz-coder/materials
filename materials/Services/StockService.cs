@@ -124,7 +124,9 @@ namespace materials.Services
         /// 檢查出料單：至少一項、要寫領料人與用途、每項數量大於 0 且不超過庫存
         /// （同一項物料出現兩次時合計檢查）。回傳第一個問題與第幾行（-1 表示不是某一行的問題）。
         /// </summary>
-        public static (StockError Error, int Line) CheckIssue(IReadOnlyList<IssueLine> lines, string? taker, string? purpose)
+        /// <param name="extra">修改出貨單時，每項物料除了目前庫存還可以用多少（這張單原本拿走的數量）。</param>
+        public static (StockError Error, int Line) CheckIssue(IReadOnlyList<IssueLine> lines, string? taker, string? purpose,
+            Func<MaterialItem, decimal>? extra = null)
         {
             taker = CategoryService.Normalize(taker);
             purpose = CategoryService.Normalize(purpose);
@@ -138,7 +140,7 @@ namespace materials.Services
                 var (item, qty) = lines[i];
                 if (qty <= 0) return (StockError.QuantityNotPositive, i);
                 used[item] = used.GetValueOrDefault(item) + qty;
-                if (used[item] > item.Quantity) return (StockError.NotEnoughStock, i);
+                if (used[item] > item.Quantity + (extra?.Invoke(item) ?? 0)) return (StockError.NotEnoughStock, i);
             }
             return (StockError.None, -1);
         }
@@ -201,6 +203,110 @@ namespace materials.Services
             var first = rows[0];
             return new IssueSlip(slipNo, first.Time, first.Borrower, first.Purpose,
                 rows.Select(r => new SlipLine(r.ItemName, r.ItemSpec, r.Quantity, r.Unit)).ToList());
+        }
+
+        // ---------- 修改 / 刪除出貨單 ----------
+
+        private static List<StockRecord> SlipRecords(IEnumerable<StockRecord> records, string slipNo) =>
+            slipNo.Length == 0 ? [] : records.Where(r => r.Kind == RecordKind.Out && r.SlipNo == slipNo).ToList();
+
+        /// <summary>
+        /// 出貨單目前的品項（修改、刪除前用），同一項物料合成一行。
+        /// 物料已經從清單刪掉的，用紀錄上的名稱建一個庫存 0 的代替品（不在 items 裡，改它不影響任何庫存）。
+        /// </summary>
+        public static List<IssueLine> SlipLines(IEnumerable<StockRecord> records, IReadOnlyCollection<MaterialItem> items, string slipNo) =>
+            SlipRecords(records, slipNo).GroupBy(r => r.ItemId).Select(g =>
+            {
+                var r = g.First();
+                var item = FindItem(items, r) ?? new MaterialItem { Id = r.ItemId, Name = r.ItemName, Spec = r.ItemSpec, Unit = r.Unit };
+                return new IssueLine(item, g.Sum(x => x.Quantity));
+            }).ToList();
+
+        /// <summary>
+        /// 改一筆出料的數量，差額加回（或再扣）庫存；這筆和之後同一項物料的「剩多少」也一起平移，紀錄才對得起來。
+        /// </summary>
+        private static void ChangeQuantity(List<StockRecord> records, IEnumerable<MaterialItem> items, StockRecord record, decimal quantity, DateTime now)
+        {
+            var back = record.Quantity - quantity;
+            record.Quantity = quantity;
+            if (back == 0 || FindItem(items, record) is not { } item) return;
+            Touch(item, back, now);
+            ShiftBalances(records, records.IndexOf(record), item.Id, back);
+        }
+
+        private static void ShiftBalances(List<StockRecord> records, int from, string itemId, decimal delta)
+        {
+            for (int i = from; i < records.Count; i++)
+                if (records[i].ItemId == itemId) records[i].Balance += delta;
+        }
+
+        /// <summary>檢查能不能刪除（加回後會不會超過數量上限）；找不到單號時回傳 NoLines。</summary>
+        public static StockError CheckDeleteSlip(IEnumerable<StockRecord> records, IReadOnlyCollection<MaterialItem> items, string slipNo)
+        {
+            var lines = SlipLines(records, items, slipNo);
+            if (lines.Count == 0) return StockError.NoLines;
+            return lines.Any(l => l.Item.Quantity + l.Quantity > QuantityText.Max) ? StockError.TooMuchStock : StockError.None;
+        }
+
+        /// <summary>刪除出貨單：每一項的數量加回庫存，紀錄移除。物料已經從清單刪掉的只移除紀錄。</summary>
+        public static void DeleteSlip(List<StockRecord> records, IReadOnlyCollection<MaterialItem> items, string slipNo, DateTime now)
+        {
+            Ensure(CheckDeleteSlip(records, items, slipNo));
+            foreach (var r in SlipRecords(records, slipNo)) ChangeQuantity(records, items, r, 0, now);
+            records.RemoveAll(r => r.Kind == RecordKind.Out && r.SlipNo == slipNo);
+        }
+
+        /// <summary>檢查修改後的內容：規則和出料一樣，但這張單原本拿走的數量也可以用。</summary>
+        public static (StockError Error, int Line) CheckEditSlip(IEnumerable<StockRecord> records, IReadOnlyCollection<MaterialItem> items,
+            string slipNo, IReadOnlyList<IssueLine> lines, string? taker, string? purpose)
+        {
+            var before = SlipLines(records, items, slipNo).ToDictionary(l => l.Item.Id);
+            var checkedLines = CheckIssue(lines, taker, purpose, item => before.GetValueOrDefault(item.Id)?.Quantity ?? 0);
+            if (checkedLines.Error != StockError.None) return checkedLines;
+            var after = lines.GroupBy(l => l.Item.Id).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+            return before.Values.Any(l => l.Item.Quantity + l.Quantity - after.GetValueOrDefault(l.Item.Id) > QuantityText.Max)
+                ? (StockError.TooMuchStock, -1) : (StockError.None, -1);
+        }
+
+        /// <summary>
+        /// 修改出貨單：數量改變、移除或加入品項，都依差額調整庫存；單號不變。
+        /// 日期沒改時保留原本的時間。原有品項保留當時的名稱、規格、單位。
+        /// </summary>
+        public static void EditSlip(List<StockRecord> records, IReadOnlyCollection<MaterialItem> items, string slipNo,
+            IReadOnlyList<IssueLine> lines, string taker, string purpose, DateTime date, DateTime now)
+        {
+            var old = SlipRecords(records, slipNo);
+            if (old.Count == 0) throw new InvalidOperationException("找不到出貨單 " + slipNo);
+            Ensure(CheckEditSlip(records, items, slipNo, lines, taker, purpose).Error);
+            var time = date.Date == old[0].Time.Date ? old[0].Time : DateText.AtNow(date, now);
+            var wanted = lines.GroupBy(l => l.Item.Id).Select(g => new IssueLine(g.First().Item, g.Sum(l => l.Quantity))).ToList();
+
+            foreach (var group in old.GroupBy(r => r.ItemId))
+            {
+                // 同一項物料有兩筆時併到第一筆；先退掉多的那幾筆，再改第一筆，庫存不會中途變成負的
+                foreach (var extra in group.Skip(1)) ChangeQuantity(records, items, extra, 0, now);
+                ChangeQuantity(records, items, group.First(), wanted.FirstOrDefault(l => l.Item.Id == group.Key)?.Quantity ?? 0, now);
+            }
+
+            int insertAt = records.IndexOf(old[^1]) + 1;
+            foreach (var (item, qty) in wanted.Where(l => old.All(r => r.ItemId != l.Item.Id)))
+            {
+                // 新加的品項接在這張單後面；「剩多少」從之後最近一筆同物料的紀錄往回推，沒有的話就是現在的庫存
+                var next = records.Skip(insertAt).FirstOrDefault(r => r.ItemId == item.Id);
+                var before = next == null ? item.Quantity : next.Balance - (Adds(next.Kind) ? next.Quantity : -next.Quantity);
+                records.Insert(insertAt, Ref(new StockRecord { Kind = RecordKind.Out, Quantity = qty, SlipNo = slipNo, Balance = before }, item));
+                Touch(item, -qty, now);
+                ShiftBalances(records, insertAt, item.Id, -qty);
+                insertAt++;
+            }
+
+            records.RemoveAll(r => r.Kind == RecordKind.Out && r.SlipNo == slipNo && r.Quantity == 0);
+            foreach (var r in SlipRecords(records, slipNo))
+            {
+                r.Borrower = CategoryService.Normalize(taker);
+                r.Purpose = CategoryService.Normalize(purpose);
+                r.Time = time;
+            }
         }
 
         /// <summary>

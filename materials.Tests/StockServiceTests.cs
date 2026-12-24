@@ -109,6 +109,109 @@ namespace materials.Tests
             Assert.Equal((10m, 1m), (item.Quantity, other.Quantity)); // 檢查在前，失敗時一項都不會扣
         }
 
+        /// <summary>紙 10 → 出料 4 → 入庫 5 → 剩 11；筆 20 → 出料 3 → 剩 17。</summary>
+        private static (List<StockRecord> Records, List<MaterialItem> Items, MaterialItem Paper, MaterialItem Pen) IssuedSlip()
+        {
+            var paper = Item();
+            var pen = new MaterialItem { Name = "原子筆", Unit = "支", Quantity = 20 };
+            var records = StockService.Issue([new(paper, 4), new(pen, 3)], "小王", "3F", Now, Now, "S1");
+            records.Add(StockService.StockIn(paper, 5, "", Now));
+            return (records, [paper, pen], paper, pen);
+        }
+
+        [Fact]
+        public void DeleteSlip_ReturnsStockAndFixesLaterBalances()
+        {
+            var (records, items, paper, pen) = IssuedSlip();
+            StockService.DeleteSlip(records, items, "S1", Now);
+            Assert.Equal((15m, 20m), (paper.Quantity, pen.Quantity));
+            Assert.Equal((RecordKind.In, 15m), (Assert.Single(records).Kind, records[0].Balance));
+            Assert.Throws<InvalidOperationException>(() => StockService.DeleteSlip(records, items, "S1", Now)); // 不會加回兩次
+            Assert.Throws<InvalidOperationException>(() => StockService.DeleteSlip(records, items, "", Now));
+        }
+
+        [Fact]
+        public void DeleteSlip_DeletedMaterialOnlyLosesRecord_AndTooMuchStockIsRefused()
+        {
+            var (records, items, paper, pen) = IssuedSlip();
+            items.Remove(pen);
+            paper.Quantity = QuantityText.Max;
+            Assert.Equal(StockError.TooMuchStock, StockService.CheckDeleteSlip(records, items, "S1"));
+            Assert.Throws<InvalidOperationException>(() => StockService.DeleteSlip(records, items, "S1", Now));
+            Assert.Equal(3, records.Count);
+            paper.Quantity = 1;
+            StockService.DeleteSlip(records, items, "S1", Now);
+            Assert.Equal((5m, 17m, 1), (paper.Quantity, pen.Quantity, records.Count));
+        }
+
+        [Fact]
+        public void EditSlip_AdjustsStockByDifference()
+        {
+            var (records, items, paper, pen) = IssuedSlip();
+            var tape = new MaterialItem { Name = "膠帶", Unit = "捲", Quantity = 6 };
+            items.Add(tape);
+            var later = Now.AddDays(2);
+            // 紙 4 → 6、移除筆、加膠帶 2
+            StockService.EditSlip(records, items, "S1", [new(paper, 6), new(tape, 2)], " 小李 ", "4F", Now, later);
+
+            Assert.Equal((9m, 20m, 4m), (paper.Quantity, pen.Quantity, tape.Quantity));
+            Assert.Equal(["A4 紙", "膠帶", "A4 紙"], records.Select(r => r.ItemName));
+            Assert.Equal([4m, 4m, 9m], records.Select(r => r.Balance)); // 紙 10-6、膠帶 6-2、入庫後 4+5
+            Assert.All(records.Take(2), r => Assert.Equal(("小李", "4F", "S1", Now), (r.Borrower, r.Purpose, r.SlipNo, r.Time)));
+            Assert.Equal(2, StockService.Slip(records, "S1")!.Lines.Count);
+
+            // 改回來，庫存也完全回到原本
+            StockService.EditSlip(records, items, "S1", [new(paper, 4), new(pen, 3)], "小王", "3F", Now.AddDays(-1), later);
+            Assert.Equal((11m, 17m, 6m), (paper.Quantity, pen.Quantity, tape.Quantity));
+            Assert.Equal(DateText.AtNow(Now.AddDays(-1), later), records[0].Time);
+        }
+
+        [Fact]
+        public void EditSlip_NoChangeLeavesStockAlone()
+        {
+            var (records, items, paper, pen) = IssuedSlip();
+            var lines = StockService.SlipLines(records, items, "S1");
+            StockService.EditSlip(records, items, "S1", lines, "小王", "3F", Now, Now.AddHours(1));
+            Assert.Equal((11m, 17m, 3), (paper.Quantity, pen.Quantity, records.Count));
+            Assert.Equal(Now, paper.UpdatedAt);
+        }
+
+        [Fact]
+        public void EditSlip_LimitIsStockPlusOriginal()
+        {
+            var (records, items, paper, _) = IssuedSlip(); // 紙：庫存 11 + 這張單 4
+            Assert.Equal(StockError.None, StockService.CheckEditSlip(records, items, "S1", [new(paper, 15)], "小王", "3F").Error);
+            Assert.Equal((StockError.NotEnoughStock, 0), StockService.CheckEditSlip(records, items, "S1", [new(paper, 16)], "小王", "3F"));
+            Assert.Throws<InvalidOperationException>(() => StockService.EditSlip(records, items, "S1", [new(paper, 16)], "小王", "3F", Now, Now));
+            Assert.Throws<InvalidOperationException>(() => StockService.EditSlip(records, items, "S1", [], "小王", "3F", Now, Now));
+            Assert.Equal((11m, 3), (paper.Quantity, records.Count));
+            StockService.EditSlip(records, items, "S1", [new(paper, 15)], "小王", "3F", Now, Now);
+            Assert.Equal(0, paper.Quantity);
+        }
+
+        [Fact]
+        public void EditSlip_DeletedMaterialKeepsLineWithoutTouchingStock()
+        {
+            var (records, items, paper, pen) = IssuedSlip();
+            items.Remove(pen);
+            var lines = StockService.SlipLines(records, items, "S1");
+            Assert.Equal(("原子筆", 0m, 3m), (lines[1].Item.Name, lines[1].Item.Quantity, lines[1].Quantity));
+            Assert.Equal((StockError.NotEnoughStock, 1), StockService.CheckEditSlip(records, items, "S1", [lines[0], lines[1] with { Quantity = 4 }], "小王", "3F"));
+            StockService.EditSlip(records, items, "S1", [lines[0], lines[1] with { Quantity = 1 }], "小王", "3F", Now, Now);
+            Assert.Equal((11m, 17m, 1m), (paper.Quantity, pen.Quantity, records[1].Quantity));
+        }
+
+        [Fact]
+        public void EditSlip_MergesDuplicateLinesOfSameMaterial()
+        {
+            var item = Item(10);
+            var records = StockService.Issue([new(item, 6), new(item, 4)], "小王", "3F", Now, Now, "S1");
+            var line = Assert.Single(StockService.SlipLines(records, [item], "S1"));
+            Assert.Equal(10, line.Quantity);
+            StockService.EditSlip(records, [item], "S1", [line with { Quantity = 9 }], "小王", "3F", Now, Now);
+            Assert.Equal((1m, 9m, 1m), (item.Quantity, Assert.Single(records).Quantity, records[0].Balance));
+        }
+
         [Fact]
         public void Pickable_FiltersByStockCategoryAndKeyword()
         {

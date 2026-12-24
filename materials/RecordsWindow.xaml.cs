@@ -17,11 +17,13 @@ namespace materials
         private readonly IReadOnlyList<Loan> _loans;
         private readonly Func<Loan, bool> _returnLoan;
         private readonly Action<string> _printSlip;
+        private readonly Func<string, bool> _editSlip;
+        private readonly Func<string, bool> _deleteSlip;
         private MaterialItem? _item; // 只看這項物料；null 表示全部
         private bool _loansTab;
 
         private RecordsWindow(IReadOnlyList<StockRecord> records, IReadOnlyList<Loan> loans, MaterialItem? item, bool loansTab,
-            Func<Loan, bool> returnLoan, Action<string> printSlip)
+            Func<Loan, bool> returnLoan, Action<string> printSlip, Func<string, bool> editSlip, Func<string, bool> deleteSlip)
         {
             InitializeComponent();
             _records = records;
@@ -29,6 +31,8 @@ namespace materials
             _item = item;
             _returnLoan = returnLoan;
             _printSlip = printSlip;
+            _editSlip = editSlip;
+            _deleteSlip = deleteSlip;
             KindFilter.ItemsSource = new[] { new KindOption(null, "全部動作") }
                 .Concat(Enum.GetValues<RecordKind>().Select(k => new KindOption(k, StockService.KindName(k)))).ToList();
             KindFilter.SelectedIndex = 0;
@@ -40,10 +44,12 @@ namespace materials
         /// <param name="item">只看這項物料；null 表示全部。</param>
         /// <param name="returnLoan">處理歸還（開歸還對話框並存檔）；有歸還時回傳 true。</param>
         /// <param name="printSlip">開啟某張出貨單（依單號）的預覽，可列印。</param>
+        /// <param name="editSlip">修改某張出貨單（依單號）並調整庫存；有修改時回傳 true。</param>
+        /// <param name="deleteSlip">刪除某張出貨單（依單號）並把數量加回庫存；有刪除時回傳 true。</param>
         public static void Open(Window owner, IReadOnlyList<StockRecord> records, IReadOnlyList<Loan> loans, MaterialItem? item,
-            bool loansTab, Func<Loan, bool> returnLoan, Action<string> printSlip)
+            bool loansTab, Func<Loan, bool> returnLoan, Action<string> printSlip, Func<string, bool> editSlip, Func<string, bool> deleteSlip)
         {
-            new RecordsWindow(records, loans, item, loansTab, returnLoan, printSlip) { Owner = owner }.ShowDialog();
+            new RecordsWindow(records, loans, item, loansTab, returnLoan, printSlip, editSlip, deleteSlip) { Owner = owner }.ShowDialog();
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -144,6 +150,16 @@ namespace materials
         {
             if (sender is FrameworkElement { DataContext: RecordDoc { HasSlip: true } doc })
                 _printSlip(doc.SlipNo);
+        }
+
+        private void EditSlip_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: RecordDoc { HasSlip: true } doc } && _editSlip(doc.SlipNo)) Refresh();
+        }
+
+        private void DeleteSlip_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: RecordDoc { HasSlip: true } doc } && _deleteSlip(doc.SlipNo)) Refresh();
         }
 
         private void ToggleDoc_Click(object sender, RoutedEventArgs e)

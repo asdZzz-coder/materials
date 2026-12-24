@@ -9,7 +9,7 @@
         FontFamily="{StaticResource UiFont}"
         Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True">
-    <!-- 出料：一次可以拿好幾項；寫誰拿走、日期、用在哪裡，完成後可印出貨單 -->
+    <!-- 出料：一次可以拿好幾項；寫誰拿走、日期、用在哪裡，完成後可印出貨單。也用來修改已經開好的出貨單 -->
     <StackPanel Margin="22,18,22,20">
         <Grid Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
@@ -22,7 +22,7 @@
                 <local:DateField x:Name="DateBox"/>
             </StackPanel>
             <StackPanel Grid.Column="2">
-                <TextBlock Text="出貨單號（自動）" Style="{StaticResource FieldLabel}"/>
+                <TextBlock x:Name="SlipNoLabel" Text="出貨單號（自動）" Style="{StaticResource FieldLabel}"/>
                 <Border Background="{DynamicResource InputBgBrush}" CornerRadius="10" Padding="12,0" Height="38">
                     <TextBlock x:Name="SlipNoText" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                 </Border>
@@ -102,6 +102,9 @@
             </Grid>
         </Border>
 
+        <TextBlock x:Name="EditHint" Text="儲存後庫存會跟著調整：數量改少或移除的品項加回庫存，改多或新加的再扣掉。" FontSize="12" Margin="2,8,0,0"
+                   Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
+
         <CheckBox x:Name="OpenSlipCheck" Content="出料後開啟出貨單（可以列印）" Margin="2,14,0,0"
                   Foreground="{DynamicResource TextBrush}" FontSize="13"/>
 
@@ -111,8 +114,8 @@
             <Button IsCancel="True" MinWidth="88" Margin="0,0,8,0" Content="取消"/>
             <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" MinWidth="100" Click="Ok_Click">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE898;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,8,0"/>
-                    <TextBlock Text="出料"/>
+                    <TextBlock x:Name="OkIcon" Text="&#xE898;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="OkText" Text="出料"/>
                 </StackPanel>
             </Button>
         </StackPanel>
