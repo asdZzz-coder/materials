@@ -8,7 +8,7 @@
         FontFamily="{StaticResource UiFont}"
         Foreground="{DynamicResource TextBrush}"
         UseLayoutRounding="True">
-    <!-- 出貨單預覽：上方可改抬頭，按「列印」選印表機（或 Microsoft Print to PDF 存成 PDF） -->
+    <!-- 出貨單預覽：上方可改抬頭、選左上角的 LOGO，按「列印」選印表機（或 Microsoft Print to PDF 存成 PDF） -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -18,6 +18,37 @@
         <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,0,1"
                 Padding="20,14">
             <DockPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <TextBlock Text="LOGO" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="2,0,10,0"/>
+                    <ComboBox x:Name="LogoBox" Width="260" MaxDropDownHeight="320" SelectionChanged="LogoBox_SelectionChanged"
+                              ToolTip="選要印在出貨單左上角的 LOGO">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <!-- 縮圖固定白底：跟印在紙上看到的一樣，不跟深色主題變 -->
+                                    <Border x:Name="Thumb" Width="48" Height="24" CornerRadius="4" Padding="3" Margin="0,-3,10,-3" Background="White"
+                                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                        <Image Source="{Binding Image}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Logo}" Value="{x:Null}">
+                                        <Setter TargetName="Thumb" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button x:Name="ManageLogosButton" Margin="8,0,0,0" Click="ManageLogos_Click" ToolTip="新增或刪除 LOGO（SVG、PNG）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
+                            <TextBlock Text="管理 LOGO"/>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="印在左上角（灰階），會記住" FontSize="12" Foreground="{DynamicResource SubtleBrush}"
+                               VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button IsCancel="True" MinWidth="80" Margin="0,0,8,0" Content="關閉"/>
                     <Button x:Name="PrintButton" Style="{StaticResource PrimaryButton}" MinWidth="100" Click="Print_Click" ToolTip="收執聯和廠商聯各印一份">

@@ -110,6 +110,18 @@ namespace materials
 
         private void New_Click(object sender, RoutedEventArgs e) => EditSlip(null);
 
+        private void Logos_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                LogosWindow.Open(this, LogoService.Load());
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"讀取 LOGO 清單失敗：{ex.Message}", "LOGO", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private void Edit_Click(object sender, RoutedEventArgs e)
         {
             if (SlipOf(sender) is { } slip) EditSlip(slip);

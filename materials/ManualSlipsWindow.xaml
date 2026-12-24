@@ -24,6 +24,12 @@
                     <TextBlock Text="新增出貨單"/>
                 </StackPanel>
             </Button>
+            <Button x:Name="LogosButton" Margin="8,0,0,0" Click="Logos_Click" ToolTip="新增或刪除印在出貨單左上角的 LOGO（SVG、PNG）">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE713;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
+                    <TextBlock Text="管理 LOGO"/>
+                </StackPanel>
+            </Button>
             <Grid Width="240" HorizontalAlignment="Right">
                 <TextBox x:Name="SearchBox" Padding="34,8,12,8" TextChanged="Search_Changed"/>
                 <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource SubtleBrush}"

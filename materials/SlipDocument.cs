@@ -37,6 +37,10 @@ namespace materials
         // 左邊界要比孔的右緣（15 mm）寬，打孔才不會打到表格
         private static readonly Thickness BodyMargin = new(19 * Mm, 40, 10 * Mm, 28);
 
+        // 左上角 LOGO 最大約 4 × 1.9 公分：高度跟右邊的單號框一樣，寬度留得下大標題和聯別
+        private const double LogoMaxWidth = 150;
+        private const double LogoMaxHeight = 71;
+
         private static readonly FontFamily Font = new("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
         // 一律黑白：字全部黑色，底色只用淺灰，印在黑白印表機上也清楚
         private static readonly Brush Ink = Brushes.Black;                    // 文字、外框、粗線
@@ -56,11 +60,11 @@ namespace materials
         }
 
         /// <summary>產生每一聯的每一頁：先整份收執聯、再整份廠商聯，頁碼各聯分開算（每次呼叫都是新的物件，預覽和列印各用一份）。</summary>
-        public static List<FrameworkElement> BuildPages(IssueSlip slip, string title, DateTime printedAt)
+        public static List<FrameworkElement> BuildPages(IssueSlip slip, string title, ImageSource? logo, DateTime printedAt)
         {
             var pages = StockService.SlipPages(slip.Lines.Count, RowsPerPage);
             return Copies.SelectMany(copy => pages.Select((p, i) =>
-                BuildPage(slip, title.Trim(), copy, printedAt, i, pages.Count, p.Start, p.Count))).ToList();
+                BuildPage(slip, title.Trim(), logo, copy, printedAt, i, pages.Count, p.Start, p.Count))).ToList();
         }
 
         private static TextBlock Text(string text, double size, FontWeight? weight = null, Brush? brush = null) => new()
@@ -87,6 +91,35 @@ namespace materials
                     Width = w > 0 ? new GridLength(w) : new GridLength(-w, GridUnitType.Star),
                 });
             return grid;
+        }
+
+        /// <summary>
+        /// 畫 LOGO。SVG 直接畫出向量圖形，不用 Image：Image 印出去會變成 VisualBrush，有些印表機驅動處理不好。
+        /// </summary>
+        private sealed class LogoElement : FrameworkElement
+        {
+            private readonly ImageSource _logo;
+
+            public LogoElement(ImageSource logo)
+            {
+                _logo = logo;
+                RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+            }
+
+            protected override void OnRender(DrawingContext dc)
+            {
+                if (_logo is not DrawingImage { Drawing: { } drawing })
+                {
+                    dc.DrawImage(_logo, new Rect(0, 0, ActualWidth, ActualHeight));
+                    return;
+                }
+                var bounds = drawing.Bounds;
+                dc.PushTransform(new ScaleTransform(ActualWidth / bounds.Width, ActualHeight / bounds.Height));
+                dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+                dc.DrawDrawing(drawing);
+                dc.Pop();
+                dc.Pop();
+            }
         }
 
         private static Border Box(UIElement child, Thickness? margin = null) => new()
@@ -118,7 +151,7 @@ namespace materials
         private static Border Label(string text, bool lastCol, bool lastRow) =>
             Cell(text, lastCol, lastRow, LabelFill, 12.5, FontWeights.SemiBold, Ink, TextAlignment.Center);
 
-        private static FrameworkElement BuildPage(IssueSlip slip, string title, string copy, DateTime printedAt,
+        private static FrameworkElement BuildPage(IssueSlip slip, string title, ImageSource? logo, string copy, DateTime printedAt,
             int page, int pages, int start, int count)
         {
             bool last = page == pages - 1;
@@ -132,7 +165,7 @@ namespace materials
             root.Children.Add(PunchMark(-HoleSpacing / 2));
             root.Children.Add(PunchMark(HoleSpacing / 2));
 
-            Place(body, Header(slip, title, copy), 0, 0);
+            Place(body, Header(slip, title, logo, copy), 0, 0);
             Place(body, Info(slip), 1, 0);
             Place(body, ItemTable(slip, start, count, last ? Math.Max(MinRowsOnLastPage, count) : RowsPerPage, last), 2, 0);
             Place(body, last ? Closing(slip) : ContinueNote(), 3, 0);
@@ -156,13 +189,13 @@ namespace materials
             return mark;
         }
 
-        // 抬頭、大標題和聯別，右邊是單號與日期
-        private static FrameworkElement Header(IssueSlip slip, string title, string copy)
+        // 左上角 LOGO，接著抬頭、大標題和聯別，右邊是單號與日期
+        private static FrameworkElement Header(IssueSlip slip, string title, ImageSource? logo, string copy)
         {
             var panel = new StackPanel();
             var top = Columns(-1, 250);
 
-            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 0) };
             if (title.Length > 0)
             {
                 var t = Text(title, 17, FontWeights.SemiBold, Ink);
@@ -177,7 +210,25 @@ namespace materials
             copyBox.VerticalAlignment = VerticalAlignment.Center;
             heading.Children.Add(copyBox);
             left.Children.Add(heading);
-            Place(top, left, 0, 0);
+            if (logo == null)
+            {
+                Place(top, left, 0, 0);
+            }
+            else
+            {
+                // LOGO 依比例縮放到放得下的最大尺寸，右邊接抬頭和大標題
+                double scale = Math.Min(LogoMaxWidth / logo.Width, LogoMaxHeight / logo.Height);
+                var image = new LogoElement(logo)
+                {
+                    Width = logo.Width * scale, Height = logo.Height * scale,
+                    Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center,
+                };
+                var withLogo = new DockPanel();
+                DockPanel.SetDock(image, Dock.Left);
+                withLogo.Children.Add(image);
+                withLogo.Children.Add(left);
+                Place(top, withLogo, 0, 0);
+            }
 
             var ids = Columns(84, -1);
             ids.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
@@ -306,7 +357,7 @@ namespace materials
         }
 
         /// <summary>跳出 Windows 列印對話框（可選印表機，或選「Microsoft Print to PDF」存成 PDF），按列印就印。回傳是否有送出列印。</summary>
-        public static bool Print(Window owner, IssueSlip slip, string title)
+        public static bool Print(Window owner, IssueSlip slip, string title, ImageSource? logo)
         {
             var dlg = new PrintDialog { UserPageRangeEnabled = false };
             try
@@ -319,10 +370,16 @@ namespace materials
             try { dlg.PrintTicket.Duplexing = Duplexing.OneSided; }
             catch (Exception) { }
             if (dlg.ShowDialog() != true) return false;
+            dlg.PrintDocument(BuildDocument(slip, title, logo).DocumentPaginator, $"出貨單 {slip.SlipNo}");
+            return true;
+        }
 
+        /// <summary>送去印表機的整份文件。</summary>
+        public static FixedDocument BuildDocument(IssueSlip slip, string title, ImageSource? logo)
+        {
             var doc = new FixedDocument();
             doc.DocumentPaginator.PageSize = new Size(PageWidth, PageHeight);
-            foreach (var element in BuildPages(slip, title, DateTime.Now))
+            foreach (var element in BuildPages(slip, title, logo, DateTime.Now))
             {
                 var page = new FixedPage { Width = PageWidth, Height = PageHeight, Background = Brushes.White };
                 page.Children.Add(element);
@@ -333,8 +390,7 @@ namespace materials
                 ((IAddChild)content).AddChild(page);
                 doc.Pages.Add(content);
             }
-            dlg.PrintDocument(doc.DocumentPaginator, $"出貨單 {slip.SlipNo}");
-            return true;
+            return doc;
         }
     }
 }
