@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using materials.Models;
 using materials.Services;
 
@@ -12,6 +13,7 @@ namespace materials
     /// <summary>
     /// 出貨單的版面（A4 直式）與列印。預覽和列印用同一個版面產生器，所以看到的就是印出來的。
     /// 紙上一律白底，不跟著程式的深淺色主題；品項表格會撐滿整張紙，空白行留給手寫補充。
+    /// 每張單都有兩聯（收執聯、廠商聯），除了聯別名稱以外內容完全一樣；左邊有兩個打孔位置。
     /// </summary>
     internal static class SlipDocument
     {
@@ -23,6 +25,17 @@ namespace materials
         public const int RowsPerPage = 26;
         /// <summary>最後一頁品項少時，表格至少畫幾行（空白行讓表格撐滿整張紙）。</summary>
         public const int MinRowsOnLastPage = 18;
+
+        /// <summary>每張單要印的各聯，內容都一樣，只有聯別名稱不同。</summary>
+        public static readonly IReadOnlyList<string> Copies = ["收執聯", "廠商聯"];
+
+        // 左邊的打孔位置：兩孔中心相距 8 公分、上下置中；孔徑 6 mm、孔中心離紙邊 12 mm 是一般雙孔打孔機的規格
+        private const double Mm = 96 / 25.4;
+        private const double HoleSpacing = 80 * Mm;
+        private const double HoleFromEdge = 12 * Mm;
+        private const double HoleSize = 6 * Mm;
+        // 左邊界要比孔的右緣（15 mm）寬，打孔才不會打到表格
+        private static readonly Thickness BodyMargin = new(19 * Mm, 40, 10 * Mm, 28);
 
         private static readonly FontFamily Font = new("Microsoft JhengHei UI, Microsoft JhengHei, Segoe UI");
         // 一律黑白：字全部黑色，底色只用淺灰，印在黑白印表機上也清楚
@@ -42,13 +55,12 @@ namespace materials
             return brush;
         }
 
-        public static int PageCount(IssueSlip slip) => StockService.SlipPages(slip.Lines.Count, RowsPerPage).Count;
-
-        /// <summary>產生每一頁（每次呼叫都是新的物件，預覽和列印各用一份）。</summary>
+        /// <summary>產生每一聯的每一頁：先整份收執聯、再整份廠商聯，頁碼各聯分開算（每次呼叫都是新的物件，預覽和列印各用一份）。</summary>
         public static List<FrameworkElement> BuildPages(IssueSlip slip, string title, DateTime printedAt)
         {
             var pages = StockService.SlipPages(slip.Lines.Count, RowsPerPage);
-            return pages.Select((p, i) => BuildPage(slip, title.Trim(), printedAt, i, pages.Count, p.Start, p.Count)).ToList();
+            return Copies.SelectMany(copy => pages.Select((p, i) =>
+                BuildPage(slip, title.Trim(), copy, printedAt, i, pages.Count, p.Start, p.Count))).ToList();
         }
 
         private static TextBlock Text(string text, double size, FontWeight? weight = null, Brush? brush = null) => new()
@@ -106,27 +118,46 @@ namespace materials
         private static Border Label(string text, bool lastCol, bool lastRow) =>
             Cell(text, lastCol, lastRow, LabelFill, 12.5, FontWeights.SemiBold, Ink, TextAlignment.Center);
 
-        private static FrameworkElement BuildPage(IssueSlip slip, string title, DateTime printedAt, int page, int pages, int start, int count)
+        private static FrameworkElement BuildPage(IssueSlip slip, string title, string copy, DateTime printedAt,
+            int page, int pages, int start, int count)
         {
             bool last = page == pages - 1;
             var root = new Grid { Width = PageWidth, Height = PageHeight, Background = Brushes.White };
             root.Children.Add(new Border { Height = 8, VerticalAlignment = VerticalAlignment.Top, Background = Band });
 
-            var body = new Grid { Margin = new Thickness(46, 40, 46, 28) };
+            var body = new Grid { Margin = BodyMargin };
             foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
                 body.RowDefinitions.Add(new RowDefinition { Height = h });
             root.Children.Add(body);
+            root.Children.Add(PunchMark(-HoleSpacing / 2));
+            root.Children.Add(PunchMark(HoleSpacing / 2));
 
-            Place(body, Header(slip, title), 0, 0);
+            Place(body, Header(slip, title, copy), 0, 0);
             Place(body, Info(slip), 1, 0);
             Place(body, ItemTable(slip, start, count, last ? Math.Max(MinRowsOnLastPage, count) : RowsPerPage, last), 2, 0);
             Place(body, last ? Closing(slip) : ContinueNote(), 3, 0);
-            Place(body, Footer(printedAt, page, pages), 4, 0);
+            Place(body, Footer(copy, printedAt, page, pages), 4, 0);
             return root;
         }
 
-        // 抬頭、大標題，右邊是單號與日期
-        private static FrameworkElement Header(IssueSlip slip, string title)
+        /// <summary>打孔位置：跟孔一樣大的圓圈，中間十字是孔中心。offset 是孔中心離紙張上下正中間的距離。</summary>
+        private static FrameworkElement PunchMark(double offset)
+        {
+            const double c = HoleSize / 2, arm = 1.2 * Mm;
+            var mark = new Grid
+            {
+                Width = HoleSize, Height = HoleSize,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(HoleFromEdge - c, PageHeight / 2 + offset - c, 0, 0),
+            };
+            mark.Children.Add(new Ellipse { Stroke = GridLine, StrokeThickness = Inner });
+            mark.Children.Add(new Line { X1 = c - arm, X2 = c + arm, Y1 = c, Y2 = c, Stroke = GridLine, StrokeThickness = Inner });
+            mark.Children.Add(new Line { X1 = c, X2 = c, Y1 = c - arm, Y2 = c + arm, Stroke = GridLine, StrokeThickness = Inner });
+            return mark;
+        }
+
+        // 抬頭、大標題和聯別，右邊是單號與日期
+        private static FrameworkElement Header(IssueSlip slip, string title, string copy)
         {
             var panel = new StackPanel();
             var top = Columns(-1, 250);
@@ -138,7 +169,14 @@ namespace materials
                 t.Margin = new Thickness(0, 0, 0, 2);
                 left.Children.Add(t);
             }
-            left.Children.Add(Text("出　貨　單", 32, FontWeights.Bold));
+            var heading = new StackPanel { Orientation = Orientation.Horizontal };
+            heading.Children.Add(Text("出　貨　單", 32, FontWeights.Bold));
+            var copyName = Text(copy, 16, FontWeights.SemiBold);
+            copyName.Margin = new Thickness(12, 3, 12, 4);
+            var copyBox = Box(copyName, new Thickness(18, 0, 0, 0));
+            copyBox.VerticalAlignment = VerticalAlignment.Center;
+            heading.Children.Add(copyBox);
+            left.Children.Add(heading);
             Place(top, left, 0, 0);
 
             var ids = Columns(84, -1);
@@ -253,10 +291,10 @@ namespace materials
             return t;
         }
 
-        private static FrameworkElement Footer(DateTime printedAt, int page, int pages)
+        private static FrameworkElement Footer(string copy, DateTime printedAt, int page, int pages)
         {
             var footer = new DockPanel();
-            var pageNo = Text($"第 {page + 1} / {pages} 頁", 10);
+            var pageNo = Text($"{copy}　第 {page + 1} / {pages} 頁", 10);
             DockPanel.SetDock(pageNo, Dock.Right);
             footer.Children.Add(pageNo);
             footer.Children.Add(Text($"列印時間：{printedAt:yyyy/MM/dd HH:mm}", 10));
@@ -277,6 +315,9 @@ namespace materials
                 dlg.PrintTicket.PageOrientation = PageOrientation.Portrait;
             }
             catch (Exception) { /* 有些印表機驅動不接受預設紙張設定，就用印表機自己的預設 */ }
+            // 印表機預設雙面時，兩聯會印在同一張紙的正反面，所以預設單面（對話框裡仍可改）
+            try { dlg.PrintTicket.Duplexing = Duplexing.OneSided; }
+            catch (Exception) { }
             if (dlg.ShowDialog() != true) return false;
 
             var doc = new FixedDocument();

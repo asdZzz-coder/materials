@@ -20,7 +20,7 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button IsCancel="True" MinWidth="80" Margin="0,0,8,0" Content="關閉"/>
-                    <Button x:Name="PrintButton" Style="{StaticResource PrimaryButton}" MinWidth="100" Click="Print_Click">
+                    <Button x:Name="PrintButton" Style="{StaticResource PrimaryButton}" MinWidth="100" Click="Print_Click" ToolTip="收執聯和廠商聯各印一份">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE749;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/>
                             <TextBlock Text="列印"/>
